@@ -34,7 +34,9 @@ defmodule TokenFlow.StoreCase do
   def start(context, opts \\ []) do
     clock = context[:ticking] || fn -> Agent.get(context.clock, & &1) end
     # Without a name, as others run at the same time.
-    opts = Keyword.merge([dir: context.dir, clock: clock, name: nil], opts)
+    # Most tests are about the time after the first import.
+    defaults = [dir: context.dir, clock: clock, name: nil, import_history: false]
+    opts = Keyword.merge(defaults, opts)
     start_supervised({Store, opts}, id: make_ref(), restart: :temporary)
   end
 

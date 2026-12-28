@@ -24,6 +24,14 @@ defmodule TokenFlow.Store do
   have been counted. After the reading, that is only what TempoDB itself has let
   expire while the clock was ahead.
 
+  ## The first import
+
+  A new store takes calls of the last 365 days, until `finish_import/1`. As long as
+  that lasts, which the journal notes, TempoDB keeps points for so long, and hashes
+  a bit longer. After it both have their usual time, and of the older points
+  only the hourly totals are left. TempoDB takes no older points from then on, so
+  this cannot be repeated with the same data.
+
   ## Options
 
     * `:dir` - the data directory, required. It gets `db/` and `journal.json`.
@@ -31,6 +39,8 @@ defmodule TokenFlow.Store do
     * `:clock` - returns the time in Unix microseconds, for tests.
     * `:hook` - for tests: called with `:journaled` and `:written` after these
       steps of a commit.
+    * `:import_history` - whether a new store takes the calls of a year, true by
+      default.
     * `:db_options` - for tests: more options for TempoDB.
 
   ## Start
@@ -85,6 +95,8 @@ defmodule TokenFlow.Store do
   @retention_days 30
   @seen_days 32
   @year_days 365
+  # For the hashes during the first import, as long as any call of it counts.
+  @seen_year_days 367
 
   # A call this close to its expiry is dropped too. It could expire on the way
   # to TempoDB, which would then refuse the whole batch.
@@ -162,7 +174,16 @@ defmodule TokenFlow.Store do
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts) do
     {name, opts} = Keyword.pop(opts, :name, __MODULE__)
-    opts = Keyword.validate!(opts, [:dir, clock: &now/0, hook: fn _ -> :ok end, db_options: []])
+
+    opts =
+      Keyword.validate!(opts, [
+        :dir,
+        clock: &now/0,
+        hook: fn _ -> :ok end,
+        import_history: true,
+        db_options: []
+      ])
+
     GenServer.start_link(__MODULE__, opts, name: name)
   end
 
@@ -182,7 +203,7 @@ defmodule TokenFlow.Store do
   reading, whatever the last commit returned, and never hands in the calls of an
   earlier round again.
 
-  Calls older than 30 days are dropped, and so are calls whose harness and id were
+  Calls older than 30 days, or a year during the first import, are dropped, and so are calls whose harness and id were
   counted before. A call after the present moment counts as one of now. Calls with
   a count beyond 64 bits are dropped, and their number is logged.
   """
@@ -190,6 +211,19 @@ defmodule TokenFlow.Store do
           :ok | {:error, term()}
   def commit(calls, positions, server \\ __MODULE__),
     do: GenServer.call(server, {:commit, calls, positions}, :infinity)
+
+  @doc "Whether the first import is going on, so that calls of the last year count."
+  @spec importing_history?(GenServer.server()) :: boolean()
+  def importing_history?(server \\ __MODULE__),
+    do: GenServer.call(server, :importing_history?, :infinity)
+
+  @doc """
+  Ends the first import, once all files have been read. Does nothing after that.
+
+  After an error it may be still going on, and this can be called again.
+  """
+  @spec finish_import(GenServer.server()) :: :ok | {:error, term()}
+  def finish_import(server \\ __MODULE__), do: GenServer.call(server, :finish_import, :infinity)
 
   @doc "Returns the accepted position of each file."
   @spec positions(GenServer.server()) :: %{String.t() => TokenFlow.Reader.position()}
@@ -283,7 +317,7 @@ defmodule TokenFlow.Store do
 
     with :ok <- File.mkdir_p(dir),
          {:ok, found} <- Journal.read(state.path),
-         state = %{state | journal: found || %Journal{}},
+         state = %{state | journal: found || %Journal{history: opts[:import_history]}},
          :ok <- if(state.journal.number == 0, do: begin_hourly_totals(state), else: :ok),
          :ok <- if(found, do: :ok, else: Journal.write(state.path, state.journal)),
          {:ok, db} <- connect(state),
@@ -323,6 +357,29 @@ defmodule TokenFlow.Store do
       result = Backup.create(state.db, state.journal, Path.dirname(state.path), seconds(state))
       {:reply, result, state}
     else
+      {error, state} -> {:reply, error, state}
+    end
+  end
+
+  def handle_call(:importing_history?, _from, state),
+    do: {:reply, state.journal.history, state}
+
+  def handle_call(:finish_import, _from, %{journal: %{history: false}} = state),
+    do: {:reply, :ok, state}
+
+  def handle_call(:finish_import, _from, state) do
+    journal = %{state.journal | history: false}
+
+    # The hourly totals must have all points before any of them expire.
+    with {:ok, state} <- settle(state),
+         {:maintained, :ok, _} <- {:maintained, TempoDB.maintain(state.db), state},
+         {:written, :ok, _} <- {:written, Journal.write(state.path, journal), state},
+         # Opens TempoDB again, now with the usual retention.
+         {:ok, state} <- settle(%{state | journal: journal, pending?: true, uncertain?: true}),
+         {:ok, state} <- refresh_seen(state) do
+      {:reply, :ok, state}
+    else
+      {step, error, state} when step in [:maintained, :written] -> {:reply, error, state}
       {error, state} -> {:reply, error, state}
     end
   end
@@ -367,7 +424,7 @@ defmodule TokenFlow.Store do
       {:ok, state}
     else
       number = last + length(batches)
-      journal = %Journal{number: number, batches: batches, positions: merged}
+      journal = %{journal | number: number, batches: batches, positions: merged}
       write_journal(state, journal, for({call, _, _} <- new, do: call))
     end
   end
@@ -432,7 +489,7 @@ defmodule TokenFlow.Store do
   # number always means a missing batch.
   defp write_batch(state, {number, points, seen} = batch, floor) do
     # The age is checked again, because a batch can wait for long.
-    oldest = max(floor, oldest(seconds(state)) * @microseconds)
+    oldest = max(floor, oldest(state) * @microseconds)
     kept = Enum.filter(points, &(start(&1) >= oldest))
     # The same limit, so that a hash goes only with its count.
     hashes = for {hash, start} <- seen, start * @microseconds >= oldest, do: {hash, start}
@@ -479,6 +536,7 @@ defmodule TokenFlow.Store do
   # The calls to count, each with the start of its window and its hash.
   defp new_calls(state, calls) do
     now = seconds(state)
+    oldest = oldest(state)
 
     {new, {_, unknown}} =
       Enum.flat_map_reduce(calls, {MapSet.new(), 0}, fn call, {met, unknown} ->
@@ -486,7 +544,7 @@ defmodule TokenFlow.Store do
         hash = hash(call)
 
         cond do
-          start < oldest(now) -> {[], {met, unknown}}
+          start < oldest -> {[], {met, unknown}}
           hash == nil -> {[{call, start, nil}], {met, unknown}}
           is_map_key(state.seen, hash) or hash in met -> {[], {met, unknown}}
           start < state.seen_from -> {[], {met, unknown + 1}}
@@ -528,7 +586,13 @@ defmodule TokenFlow.Store do
 
   defp model(_), do: "unknown"
 
-  defp oldest(now), do: now - @retention_days * @day + @margin
+  defp oldest(state), do: seconds(state) - retention_days(state) * @day + @margin
+
+  defp retention_days(%{journal: %{history: true}}), do: @year_days
+  defp retention_days(_state), do: @retention_days
+
+  defp seen_days(%{journal: %{history: true}}), do: @seen_year_days
+  defp seen_days(_state), do: @seen_days
 
   ## Hashes of counted calls
 
@@ -607,7 +671,7 @@ defmodule TokenFlow.Store do
          do: {:ok, -Integer.floor_div(-floor, @microseconds)}
   end
 
-  defp seen_limit(state), do: seconds(state) - @seen_days * @day
+  defp seen_limit(state), do: seconds(state) - seen_days(state) * @day
 
   ## Reading
 
@@ -723,7 +787,7 @@ defmodule TokenFlow.Store do
         retention: {:days, retention_days},
         measurement_retention: %{
           "commits" => {:days, @year_days},
-          "seen" => {:days, @seen_days}
+          "seen" => {:days, seen_days(state)}
         },
         rollups: [{"usage", {:hours, 1}, retention: {:days, @year_days}}]
       ] ++ state.db_options
@@ -733,7 +797,7 @@ defmodule TokenFlow.Store do
   # Opens TempoDB, if it is the one that the journal belongs to.
   defp connect(state) do
     with :ok <- check_directory(state),
-         {:ok, db} <- open(state, @retention_days) do
+         {:ok, db} <- open(state, retention_days(state)) do
       case check(state.journal, db) do
         :ok -> {:ok, db}
         error -> close_after(db, error)

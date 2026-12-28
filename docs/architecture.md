@@ -71,7 +71,7 @@ To add support for another harness:
 ### Polling and positions
 
 - `TokenFlow.Collector` runs one round every 5 seconds (`TOKEN_FLOW_INTERVAL`) in a separate process so status queries remain responsive during large imports.
-- For harnesses with `*.jsonl` files, most rounds only check files used within the last two days and look for new ones in the project folders and recently used folders (`TokenFlow.Listing`). All files are gone through once a minute and while something fails, so an older session that is continued shows up within a minute. Files unchanged for 31 days are not read.
+- For harnesses with `*.jsonl` files, most rounds only check files used within the last two days and look for new ones in the project folders and recently used folders (`TokenFlow.Listing`). All files are gone through once a minute and while something fails, so an older session that is continued shows up within a minute. Files unchanged for 31 days are not read, except in the first import.
 - Incomplete trailing lines in JSONL files are left for the next round.
 - File positions are keyed by `<harness>/<relative-path>` (or `<harness>//<base64>` for non-UTF-8 paths), so moving the mount point or switching between source and Docker preserves progress.
 - Stale positions for deleted files are pruned on startup and once per day once their newest counted call is older than 32 days (provided the harness root still exists and is non-empty).
@@ -83,6 +83,6 @@ To add support for another harness:
 - A backup (`TokenFlow.Backup`) is made inside the store, after settling what is pending. No commit can come between the copies of TempoDB and the journal, so the two belong together.
 - TempoDB measurements:
   - `usage` — 10-second points tagged with `harness` and `model`, retained for **30 days**, with an hourly rollup retained for **365 days**.
-  - `seen` — 63-bit call ID hashes, retained for **32 days** (longer than the 30-day ingestion window).
+  - `seen` — 63-bit call ID hashes, retained for **32 days** (longer than the 30-day ingestion window), and for 367 days during the first import.
   - `commits` — monotonically ordered batch numbers for crash recovery.
-- First startup automatically imports the last 30 days of history from disk; older calls are skipped because TempoDB enforces the 30-day detail retention window, and the 1-year hourly rollup builds up from there.
+- First startup automatically imports the last year of history from disk. Until the first round that hands over everything, TempoDB runs with a retention of 365 days, and `history` in the journal says so, so that a stop in between does not end the import. Then the store lets TempoDB write the hourly totals and opens it again with the usual 30 days. From then on TempoDB refuses older calls, so this happens only once.

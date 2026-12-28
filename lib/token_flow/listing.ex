@@ -14,7 +14,7 @@ defmodule TokenFlow.Listing do
   Anything else, such as an old session that goes on, waits for the next full one.
 
   A file that did not change for 31 days is left out, as its calls are too old to
-  be counted. Links are not followed, see `TokenFlow.Readers.Shared.jsonl_files/1`.
+  be counted. In the first import that is a year. Links are not followed, see `TokenFlow.Readers.Shared.jsonl_files/1`.
   """
 
   alias TokenFlow.Readers.Shared
@@ -22,6 +22,7 @@ defmodule TokenFlow.Listing do
   @day 86_400
   @hot_days 2
   @old_days 31
+  @history_days 366
 
   @enforce_keys [:folders, :known, :files]
   defstruct [:folders, :known, :files]
@@ -39,10 +40,12 @@ defmodule TokenFlow.Listing do
   @doc """
   Goes through all of `root`. Returns the files to read, and what `quick/1` needs.
 
-  `now` is in Unix seconds.
+  `now` is in Unix seconds. With `history?` also files that did not change for up to
+  a year are read.
   """
-  @spec full(Path.t(), integer()) :: {[Path.t()], t()}
-  def full(root, now \\ System.os_time(:second)) do
+  @spec full(Path.t(), integer(), boolean()) :: {[Path.t()], t()}
+  def full(root, now \\ System.os_time(:second), history? \\ false) do
+    old_days = if history?, do: @history_days, else: @old_days
     {files, folders} = Shared.walk(root)
     # The folders of projects, in which new sessions begin.
     near = for {path, _} <- folders, Path.dirname(path) == root, do: path
@@ -61,7 +64,7 @@ defmodule TokenFlow.Listing do
       files: changed_since(files, now - @hot_days * @day)
     }
 
-    {changed_since(files, now - @old_days * @day), listing}
+    {changed_since(files, now - old_days * @day), listing}
   end
 
   @doc "Returns the files that changed lately, with those that are new, and the listing after it."

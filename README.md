@@ -8,7 +8,7 @@ It reads **only** token counts, model names, harness names, timestamps, and call
 
 - **Live rates and usage per harness and model** via `GET /v1/now` and `GET /v1/usage?range=...`
 - **Four separate token counts**: `input`, `cache_write`, `cache_read`, and `output`
-- **30 days of 10-second detail** and **1 year of hourly rollups** (auto-imports the last 30 days on first start)
+- **30 days of 10-second detail** and **1 year of hourly rollups** (auto-imports the last year on first start)
 - **Crash-safe, deduplicated ingestion** across forked sessions, restarts, and downtime
 - **Hardened container**: runs as your UID with a read-only root filesystem, dropped capabilities, and read-only mounts of session folders only
 
@@ -158,7 +158,7 @@ New input is `input + cache_write` (reported as `input` in `/v1/now` rates). Cac
 
 - Harness folders are polled every 5 seconds (`TOKEN_FLOW_INTERVAL`); harnesses record counts when a call finishes. A session that was idle for more than two days can take up to a minute to show up.
 - **AGY lag:** AGY writes to SQLite in WAL mode and tokenflow opens it read-only without touching WAL files, so AGY counts typically appear ~30 seconds after a pause (or later during long unbroken runs). Calls are still stored at their actual finish time, so the history is right, but the live rates of `/v1/now` show them when they arrive.
-- **Retention:** First start imports the last 30 days from disk while the API stays responsive (`importing: true` until done). 10-second detail is kept for 30 days and hourly totals for 1 year.
+- **Retention:** First start imports the last year from disk, as far as the harnesses still have it, while the API stays responsive (`importing: true` until done). 10-second detail is kept for 30 days and hourly totals for 1 year. This happens once: calls that turn up later, as after adding a harness, count only if they are at most 30 days old. Data from a version that imported 30 days can be [imported again](docs/operations.md#importing-again).
 
 ## Configuration
 

@@ -29,6 +29,15 @@ defmodule TokenFlow.JournalTest do
     assert File.ls!(tmp_dir) == ["journal.json"]
   end
 
+  test "keeps whether the first import goes on, which older files do not say", %{path: path} do
+    :ok = Journal.write(path, %{@journal | history: true})
+    assert {:ok, %Journal{history: true}} = Journal.read(path)
+
+    :ok = Journal.write(path, @journal)
+    refute File.read!(path) =~ "history"
+    assert {:ok, %Journal{history: false}} = Journal.read(path)
+  end
+
   test "a write that was cut off leaves the last one in place", %{path: path} do
     :ok = Journal.write(path, @journal)
     File.write!(path <> ".tmp", ~s({"version":1,"num))

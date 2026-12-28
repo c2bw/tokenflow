@@ -22,6 +22,10 @@ defmodule TokenFlow.Collector do
   ends by dropping the positions of files that are gone, as the store writes all
   positions with every commit.
 
+  The first import, for which the store takes the calls of a year, ends with the first
+  round that could hand over everything. A file that could not be read by then only
+  has its calls of the last 30 days counted later.
+
   Trouble with the store is logged when it begins and when it ends. While it
   lasts, a round ends with an empty commit, which first writes what is pending.
   That it succeeds shows only that the store answers and has nothing pending,
@@ -318,10 +322,17 @@ defmodule TokenFlow.Collector do
   # Returns how the store did.
   defp read_all(%{store: store} = round) do
     with {:ok, positions} <- ask_store(fn -> Store.positions(store) end),
+         {:ok, history?} <- ask_store(fn -> Store.importing_history?(store) end),
+         round = Map.put(round, :history?, history?),
          {:ok, gone} <- read_harnesses(round, positions),
-         :ok <- if(round.store_failing?, do: store_commit(store, [], %{}), else: :ok) do
+         :ok <- if(round.store_failing?, do: store_commit(store, [], %{}), else: :ok),
+         :ok <- if(history?, do: finish_import(store), else: :ok) do
       if round.prune?, do: prune(round, gone), else: :ok
     end
+  end
+
+  defp finish_import(store) do
+    with {:ok, :ok} <- ask_store(fn -> Store.finish_import(store) end), do: :ok
   end
 
   defp prune(round, gone) do
@@ -414,7 +425,7 @@ defmodule TokenFlow.Collector do
         {paths, {:quick, listing}}
 
       true ->
-        {paths, listing} = Listing.full(root)
+        {paths, listing} = Listing.full(root, System.os_time(:second), round.history?)
         {paths, {:full, listing}}
     end
   end

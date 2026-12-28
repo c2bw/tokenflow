@@ -73,6 +73,20 @@ defmodule TokenFlow.ListingTest do
     assert late in files
   end
 
+  test "the first import also takes files of the last year", %{root: root, now: now} do
+    [month, year, older] =
+      for {name, days} <- [{"a/month.jsonl", 40}, {"a/year.jsonl", 364}, {"a/older.jsonl", 370}] do
+        path = file(root, name)
+        age(root, path, days)
+        path
+      end
+
+    assert {[], _} = Listing.full(root, now)
+    assert {files, _} = Listing.full(root, now, true)
+    assert files == [month, year]
+    refute older in files
+  end
+
   test "links are not followed, and a missing root has no files", %{root: root, now: now} do
     path = file(root, "p/s.jsonl")
     {_, listing} = Listing.full(root, now)

@@ -81,9 +81,9 @@ A copy of the whole `data` directory that was made while the service was stopped
 
 After a restore, calls made since the backup are re-read from the harness files on disk and counted once. This catches up at most 30 days back, limited to whatever files the harnesses still keep. Usage older than 30 days that occurred after the backup cannot be recovered.
 
-### Resetting without a backup (last resort)
+### Importing again
 
-If `data/` is unrecoverable and you have no backup, stop the service, move the contents of `data/` aside, and start it again:
+If `data/` is unrecoverable and you have no backup, or it is from a version that imported only 30 days, stop the service, move the contents of `data/` aside, and start it again:
 
 ```bash
 docker compose stop
@@ -92,7 +92,9 @@ mkdir -m 700 data
 docker compose up -d
 ```
 
-tokenflow will re-import the last 30 days from the harness files on disk. **Hourly totals older than 30 days are lost.**
+tokenflow will import the last year from the harness files on disk. **Usage whose files the harnesses have deleted is lost.** Claude Code, for example, deletes sessions after 30 days by default. Keep `data-broken` until you have compared the numbers, as it can be put back.
+
+All harness folders should be mounted and readable before this start: the import ends with the first complete round, and what cannot be read by then counts later only for the last 30 days.
 
 ## System clock jumps
 
@@ -106,7 +108,7 @@ After a clock correction, dropped items are logged:
 
 - `Dropped N calls that may have been counted before` — count of individual model calls whose deduplication hashes may have expired.
 - `Dropped N points that are too old for TempoDB` — count of aggregated 10-second `(harness, model)` points rejected by TempoDB (each point may combine multiple calls).
-- Calls already older than 30 days relative to the current clock when read are silently dropped.
+- Calls already older than 30 days relative to the current clock when read are silently dropped, or older than a year during the first import.
 
 If drops continue after fixing the host clock, restart the service first (`docker compose restart`). If TempoDB has not yet deleted expired segment files on disk, restarting clears the shifted watermark immediately. Otherwise, normal ingestion resumes automatically once real time passes the watermark. Do not wipe `data/` to work around this, as doing so destroys the 1-year hourly history.
 

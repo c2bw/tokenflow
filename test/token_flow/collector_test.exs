@@ -38,6 +38,8 @@ defmodule TokenFlow.CollectorTest do
     @impl true
     def handle_call(:positions, _from, state), do: {:reply, state.positions, state}
 
+    def handle_call(:importing_history?, _from, state), do: {:reply, false, state}
+
     def handle_call({:commit, calls, positions}, _from, state) do
       send(state.test, {:commit, calls, positions})
       positions = Map.merge(state.positions, positions)
@@ -826,6 +828,45 @@ defmodule TokenFlow.CollectorTest do
 
       fork.("restarted.jsonl", line("msg_4", 1))
       assert serve(context, readers, &totals/1) == {36, 140}
+    end
+
+    test "the first import takes the calls of a year, and later ones those of 30 days", context do
+      root = Path.join(context.tmp_dir, "projects")
+      readers = [{:claude, Claude, root}, marker(context)]
+      day = 86_400
+
+      aged = fn folder, id, days, input ->
+        at = System.os_time(:second) - days * day
+        usage = %{"input_tokens" => input, "output_tokens" => 0}
+
+        line = %{
+          "type" => "assistant",
+          "timestamp" => at |> DateTime.from_unix!() |> DateTime.to_iso8601(),
+          "message" => %{"id" => id, "model" => "m", "usage" => usage}
+        }
+
+        path = session(context, Path.join("projects", folder), Jason.encode!(line) <> "\n")
+        File.touch!(path, at)
+      end
+
+      total = fn store ->
+        {:ok, usage} = Store.usage("1y", store)
+        usage.totals["claude"].input
+      end
+
+      aged.("a", "msg_1", 200, 1)
+      aged.("b", "msg_2", 40, 10)
+      aged.("c", "msg_3", 5, 100)
+      aged.("d", "msg_4", 380, 1_000)
+
+      serve(context, readers, fn store ->
+        eventually(fn -> not Store.importing_history?(store) end)
+        assert total.(store) == 111
+      end)
+
+      aged.("e", "msg_5", 40, 10_000)
+      aged.("f", "msg_6", 5, 100_000)
+      assert serve(context, readers, total) == 100_111
     end
 
     # The calls of such an old file have no ids, so only the positions help.

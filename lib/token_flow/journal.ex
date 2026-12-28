@@ -9,13 +9,15 @@ defmodule TokenFlow.Journal do
     * `batches` are the batches of the last commit, as `{number, points, seen}`
       in rising order. The last one has the number above.
     * `positions` maps the key of a file to its position.
+    * `history` is true until the first import is done, see `TokenFlow.Store`. A
+      file without it is from before there was such an import, or after it.
 
   The file is JSON. It is replaced as a whole and synced, so after a crash it is
   the old one or the new one. A damaged file is an error and never read as an
   empty journal, because that would count every call again.
   """
 
-  defstruct number: 0, batches: [], positions: %{}
+  defstruct number: 0, batches: [], positions: %{}, history: false
 
   @typedoc "Harness, model, start of the window in Unix seconds, and the four counts of a call."
   @type point ::
@@ -29,7 +31,8 @@ defmodule TokenFlow.Journal do
   @type t :: %__MODULE__{
           number: non_neg_integer(),
           batches: [{pos_integer(), [point()], [seen()]}],
-          positions: %{String.t() => TokenFlow.Reader.position()}
+          positions: %{String.t() => TokenFlow.Reader.position()},
+          history: boolean()
         }
 
   @version 2
@@ -80,6 +83,8 @@ defmodule TokenFlow.Journal do
       "positions" => journal.positions
     }
 
+    content = if journal.history, do: Map.put(content, "history", true), else: content
+
     # The rest is made by the store. The error would hold content, so it is dropped.
     with {:error, _} <- Jason.encode_to_iodata(content), do: {:error, :invalid_positions}
   end
@@ -88,10 +93,11 @@ defmodule TokenFlow.Journal do
     with {:ok, %{"version" => @version, "number" => number} = content} <- Jason.decode(data),
          %{"batches" => batches, "positions" => %{} = positions} when is_list(batches) <- content,
          true <- count?(number),
+         history when is_boolean(history) <- Map.get(content, "history", false),
          true <- Enum.all?(positions, fn {_, position} -> is_map(position) end),
          {:ok, batches} <- map(batches, &batch/1),
          true <- numbered?(batches, number) do
-      {:ok, %__MODULE__{number: number, batches: batches, positions: positions}}
+      {:ok, %__MODULE__{number: number, batches: batches, positions: positions, history: history}}
     else
       _ -> {:error, :damaged_journal}
     end

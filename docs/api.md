@@ -199,7 +199,7 @@ Each harness (`claude`, `codex`, `agy`, `pi`) reports one of:
 
 ### `importing`
 
-`true` until the first collection round after startup finishes. While `importing` is `true`, older calls from the initial 30-day scan may still be loading.
+`true` until the first collection round after startup finishes. While `importing` is `true`, older calls, on the first start those of the last year, may still be loading.
 
 ## Errors
 
