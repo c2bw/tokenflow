@@ -45,7 +45,8 @@ defmodule TokenFlow.ApplicationTest do
     assert body["readers"] == %{
              "claude" => %{"state" => "ok"},
              "codex" => %{"state" => "not_found"},
-             "agy" => %{"state" => "not_found"}
+             "agy" => %{"state" => "not_found"},
+             "pi" => %{"state" => "not_found"}
            }
 
     assert body["store"] == %{"state" => "ok"}
@@ -99,7 +100,8 @@ defmodule TokenFlow.ApplicationTest do
       interval: 5,
       claude_dir: Path.join(dir, "claude"),
       codex_dir: Path.join(dir, "codex"),
-      agy_dir: Path.join(dir, "agy")
+      agy_dir: Path.join(dir, "agy"),
+      pi_dir: Path.join(dir, "pi")
     }
   end
 

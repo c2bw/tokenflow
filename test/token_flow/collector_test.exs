@@ -953,4 +953,61 @@ defmodule TokenFlow.CollectorTest do
       "message" => %{"id" => id, "model" => "claude-test", "usage" => usage}
     }) <> "\n"
   end
+
+  describe "a harness with many files" do
+    defp session(root, name, id, days) do
+      path = Path.join(root, name)
+      File.mkdir_p!(Path.dirname(path))
+      usage = %{"input_tokens" => 1, "output_tokens" => 1}
+      message = %{"id" => id, "model" => "m", "usage" => usage}
+      time = DateTime.to_iso8601(DateTime.utc_now())
+      line = Jason.encode!(%{"type" => "assistant", "timestamp" => time, "message" => message})
+      File.write!(path, line <> "\n", [:append])
+      File.touch!(path, System.os_time(:second) - days * 86_400)
+      path
+    end
+
+    defp ids(timeout \\ 2_000) do
+      receive do
+        {:commit, [_ | _] = calls, _} -> calls |> Enum.map(& &1.id) |> Enum.sort()
+        {:commit, [], _} -> ids(timeout)
+      after
+        timeout -> []
+      end
+    end
+
+    defp many(context, opts) do
+      root = Path.join(context.tmp_dir, "projects")
+      session(root, "p/hot.jsonl", "hot", 0)
+      session(root, "p/cold.jsonl", "cold", 7)
+      session(root, "p/old.jsonl", "old", 32)
+      opts = [store: store(), readers: [{:claude, Claude, root}], interval: 20, name: nil] ++ opts
+      start_supervised!({Collector, opts})
+      # The old one is not even opened.
+      assert ids() == ["cold", "hot"]
+      root
+    end
+
+    test "is read at once where it is in use, and elsewhere by the next full look", context do
+      root = many(context, full_look: 700)
+      session(root, "p/cold.jsonl", "cold-2", 0)
+      session(root, "p/hot.jsonl", "hot-2", 0)
+      assert ids() == ["hot-2"]
+      session(root, "q/new.jsonl", "new", 0)
+      assert ids() == ["new"]
+      assert ids() == ["cold-2"]
+    end
+
+    test "is looked through as long as something fails", context do
+      root = many(context, full_look: 60_000)
+      cold = Path.join(root, "p/cold.jsonl")
+      bad = Path.join(root, "p/bad.jsonl")
+      File.write!(bad, ~s({"type":"assistant"}\n))
+      Process.sleep(100)
+      File.touch!(bad, System.os_time(:second) - 7 * 86_400)
+      session(root, "p/cold.jsonl", "cold-2", 7)
+      assert ids() == ["cold-2"]
+      assert File.exists?(cold)
+    end
+  end
 end

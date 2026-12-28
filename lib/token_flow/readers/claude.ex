@@ -23,6 +23,9 @@ defmodule TokenFlow.Readers.Claude do
   defdelegate files(root), to: Shared, as: :jsonl_files
 
   @impl true
+  def jsonl?, do: true
+
+  @impl true
   def read(path, position) do
     with {:ok, position} <- JsonLines.resume(path, position),
          {:ok, lines, offset} <- JsonLines.read(path, position["offset"]),

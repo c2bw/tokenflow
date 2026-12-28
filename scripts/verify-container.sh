@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts an image with compose.yml, on temporary folders of its own, and checks
-# that it becomes healthy, wants the token and can read all three harness folders.
+# that it becomes healthy, wants the token and can read all four harness folders.
 # It needs port 4100.
 #
 #   scripts/verify-container.sh IMAGE
@@ -22,14 +22,15 @@ cleanup() {
   rm -rf -- "$work"
 }
 
-mkdir "$work"/{data,secrets,claude,codex,agy}
+mkdir "$work"/{data,secrets,claude,codex,agy,pi}
 (umask 077; openssl rand -hex 32 >"$work/secrets/token")
 printf 'services:\n  token_flow:\n    image: %s\n' "$image" >"$work/image.yml"
 
-# All three are set, so that the folders in your home are never mounted.
+# All four are set, so that the folders in your home are never mounted.
 export TOKEN_FLOW_CLAUDE_HOST_DIR=$work/claude
 export TOKEN_FLOW_CODEX_HOST_DIR=$work/codex
 export TOKEN_FLOW_AGY_HOST_DIR=$work/agy
+export TOKEN_FLOW_PI_HOST_DIR=$work/pi
 export TOKEN_FLOW_ADDRESS=127.0.0.1
 TOKEN_FLOW_UID=$(id -u)
 TOKEN_FLOW_GID=$(id -g)
@@ -45,7 +46,7 @@ test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/v1/now")" = 401
 now=$(printf 'Authorization: Bearer %s' "$(cat "$work/secrets/token")" |
   curl -fsS -H @- "$url/v1/now")
 echo "$now"
-for harness in claude codex agy; do
+for harness in claude codex agy pi; do
   if [[ $now != *"\"$harness\":{\"state\":\"ok\"}"* ]]; then
     echo "The reader of $harness is not ok." >&2
     exit 1

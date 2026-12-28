@@ -22,7 +22,8 @@ defmodule TokenFlow.Config do
           interval: pos_integer(),
           claude_dir: Path.t(),
           codex_dir: Path.t(),
-          agy_dir: Path.t()
+          agy_dir: Path.t(),
+          pi_dir: Path.t()
         }
 
   @doc "Returns the settings in `env`, a map as of `System.get_env/0`."
@@ -41,7 +42,8 @@ defmodule TokenFlow.Config do
          interval: interval,
          claude_dir: dir(env, "TOKEN_FLOW_CLAUDE_DIR", "~/.claude/projects"),
          codex_dir: dir(env, "TOKEN_FLOW_CODEX_DIR", "~/.codex/sessions"),
-         agy_dir: dir(env, "TOKEN_FLOW_AGY_DIR", "~/.gemini/antigravity-cli/conversations")
+         agy_dir: dir(env, "TOKEN_FLOW_AGY_DIR", "~/.gemini/antigravity-cli/conversations"),
+         pi_dir: dir(env, "TOKEN_FLOW_PI_DIR", "~/.pi/agent/sessions")
        }}
     end
   end

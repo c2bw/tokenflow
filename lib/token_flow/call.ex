@@ -17,7 +17,7 @@ defmodule TokenFlow.Call do
   defstruct [:harness, :model, :at, :id, input: 0, cache_write: 0, cache_read: 0, output: 0]
 
   @type t :: %__MODULE__{
-          harness: :claude | :codex | :agy,
+          harness: :claude | :codex | :agy | :pi,
           model: String.t(),
           at: integer(),
           id: String.t() | nil,

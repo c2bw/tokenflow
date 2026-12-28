@@ -1,6 +1,6 @@
 # tokenflow
 
-tokenflow is a small, self-hosted Elixir service (one per Linux host) that reads the token counts written to disk by local coding agents (**Claude Code**, **Codex**, and **AGY**), stores them in [TempoDB](https://hex.pm/packages/tempo_db), and exposes live rates and historical usage over a JSON HTTP API.
+tokenflow is a small, self-hosted Elixir service (one per Linux host) that reads the token counts written to disk by local coding agents (**Claude Code**, **Codex**, **AGY**, and **Pi**), stores them in [TempoDB](https://hex.pm/packages/tempo_db), and exposes live rates and historical usage over a JSON HTTP API.
 
 It reads **only** token counts, model names, harness names, timestamps, and call IDs (stored as one-way hashes for deduplication). Conversation prompts and replies are never stored, logged, or served, and harness folders are mounted read-only.
 
@@ -72,6 +72,12 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: ${TOKEN_FLOW_PI_HOST_DIR:-${HOME}/.pi/agent/sessions}
+        target: /harness/pi
+        read_only: true
+        bind:
+          create_host_path: false
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=64m
@@ -86,7 +92,7 @@ secrets:
 ```
 
 > [!NOTE]
-> Docker Compose will not start if a bind-mount source path does not exist. Remove the volume entry for any harness that is not installed, or point it to a custom location via `TOKEN_FLOW_CLAUDE_HOST_DIR`, `TOKEN_FLOW_CODEX_HOST_DIR`, or `TOKEN_FLOW_AGY_HOST_DIR` in `.env`.
+> Docker Compose will not start if a bind-mount source path does not exist. Remove the volume entry for any harness that is not installed, or point it to a custom location via `TOKEN_FLOW_CLAUDE_HOST_DIR`, `TOKEN_FLOW_CODEX_HOST_DIR`, `TOKEN_FLOW_AGY_HOST_DIR`, or `TOKEN_FLOW_PI_HOST_DIR` in `.env`.
 
 ### 3. Start and verify
 
@@ -150,7 +156,7 @@ Each finished model call records four separate counts:
 
 New input is `input + cache_write` (reported as `input` in `/v1/now` rates). Cache reads are kept separate.
 
-- Harness folders are polled every 5 seconds (`TOKEN_FLOW_INTERVAL`); harnesses record counts when a call finishes.
+- Harness folders are polled every 5 seconds (`TOKEN_FLOW_INTERVAL`); harnesses record counts when a call finishes. A session that was idle for more than two days can take up to a minute to show up.
 - **AGY lag:** AGY writes to SQLite in WAL mode and tokenflow opens it read-only without touching WAL files, so AGY counts typically appear ~30 seconds after a pause (or later during long unbroken runs). Calls are still stored at their actual finish time, so the history is right, but the live rates of `/v1/now` show them when they arrive.
 - **Retention:** First start imports the last 30 days from disk while the API stays responsive (`importing: true` until done). 10-second detail is kept for 30 days and hourly totals for 1 year.
 
@@ -171,6 +177,7 @@ Empty values count as unset. tokenflow refuses to start if a setting is invalid.
 | `TOKEN_FLOW_CLAUDE_DIR` | `~/.claude/projects` | Claude Code projects folder |
 | `TOKEN_FLOW_CODEX_DIR` | `~/.codex/sessions` | Codex sessions folder |
 | `TOKEN_FLOW_AGY_DIR` | `~/.gemini/antigravity-cli/conversations` | AGY conversations folder |
+| `TOKEN_FLOW_PI_DIR` | `~/.pi/agent/sessions` | Pi sessions folder |
 
 ### Docker Compose `.env` variables
 
@@ -183,6 +190,7 @@ Empty values count as unset. tokenflow refuses to start if a setting is invalid.
 | `TOKEN_FLOW_CLAUDE_HOST_DIR` | `${HOME}/.claude/projects` | Host path mounted to `/harness/claude` |
 | `TOKEN_FLOW_CODEX_HOST_DIR` | `${HOME}/.codex/sessions` | Host path mounted to `/harness/codex` |
 | `TOKEN_FLOW_AGY_HOST_DIR` | `${HOME}/.gemini/antigravity-cli/conversations` | Host path mounted to `/harness/agy` |
+| `TOKEN_FLOW_PI_HOST_DIR` | `${HOME}/.pi/agent/sessions` | Host path mounted to `/harness/pi` |
 
 ## API overview
 

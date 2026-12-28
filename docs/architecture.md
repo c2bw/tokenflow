@@ -49,11 +49,21 @@ Each harness implements the [`TokenFlow.Reader`](../lib/token_flow/reader.ex) be
   - If a file's mtime, size, or inode changes during a read (or was modified within the last 2 seconds), the read is discarded and retried on the next round without reporting an error.
 - **Integrity checks:** rows without a model name are stored as `unknown`. Untimed rows wait for a subsequent timed row (or take the file's mtime after 10 minutes) and are fingerprinted in the position so rewinds never double-count them. If protobuf fields stop matching expected invariants, the reader reports `{:failing, :unexpected_format}`.
 
+### Pi (`TokenFlow.Readers.Pi`)
+
+- **Default directory:** `~/.pi/agent/sessions` (recursively scans `**/*.jsonl`, including the sessions of subagents).
+- **Source:** entries with `usage` (`input`, `cacheWrite`, `cacheRead`, `output`): replies (`type: "message"`, role `assistant`), `compaction` and `branch_summary` summaries, and `usage` entries such as cache warming.
+- **Details:**
+  - The call ID is the entry's `id` with its `timestamp`, as the short `id` is unique only within a session. Forks copy both, so cross-file deduplication prevents double-counting.
+  - Summaries do not name a model and are counted for the one in use.
+  - Usage inside tool results is not counted, because subagents have session files of their own. A subagent that runs without one is therefore missing.
+  - Entries without any tokens (errors, aborted replies) are no calls. Format drift is reported as for Claude.
+
 ### Adding a reader
 
 To add support for another harness:
 
-1. Implement `TokenFlow.Reader` in `lib/token_flow/readers/<harness>.ex`.
+1. Implement `TokenFlow.Reader` in `lib/token_flow/readers/<harness>.ex`. If it reads all `*.jsonl` files of its folder, define `jsonl?/0` to get the quick rounds.
 2. Add the harness directory setting in `TokenFlow.Config` and register it in `TokenFlow.Application`, `TokenFlow.Store` (`@harnesses`), `Dockerfile`, and `compose.yml`.
 
 ## Collection and storage
@@ -61,6 +71,7 @@ To add support for another harness:
 ### Polling and positions
 
 - `TokenFlow.Collector` runs one round every 5 seconds (`TOKEN_FLOW_INTERVAL`) in a separate process so status queries remain responsive during large imports.
+- For harnesses with `*.jsonl` files, most rounds only check files used within the last two days and look for new ones in the project folders and recently used folders (`TokenFlow.Listing`). All files are gone through once a minute and while something fails, so an older session that is continued shows up within a minute. Files unchanged for 31 days are not read.
 - Incomplete trailing lines in JSONL files are left for the next round.
 - File positions are keyed by `<harness>/<relative-path>` (or `<harness>//<base64>` for non-UTF-8 paths), so moving the mount point or switching between source and Docker preserves progress.
 - Stale positions for deleted files are pruned on startup and once per day once their newest counted call is older than 32 days (provided the harness root still exists and is non-empty).

@@ -25,6 +25,14 @@ defmodule TokenFlow.JsonLines do
   @spec read(Path.t(), non_neg_integer(), pos_integer()) ::
           {:ok, [map()], non_neg_integer()} | {:error, atom()}
   def read(path, offset, max_bytes \\ @max_bytes) do
+    # Most files have nothing new, and need not be opened.
+    case stat(path) do
+      {:ok, %File.Stat{size: ^offset}} -> {:ok, [], offset}
+      _ -> read_new(path, offset, max_bytes)
+    end
+  end
+
+  defp read_new(path, offset, max_bytes) do
     with {:ok, file} <- :file.open(path, [:read, :raw, :binary]) do
       try do
         with {:ok, data} <- read_lines(file, offset, max_bytes, []) do
@@ -48,7 +56,7 @@ defmodule TokenFlow.JsonLines do
   """
   @spec resume(Path.t(), map() | nil) :: {:ok, map()} | {:error, atom()}
   def resume(path, position) do
-    with {:ok, %File.Stat{inode: inode, size: size}} <- File.stat(path) do
+    with {:ok, %File.Stat{inode: inode, size: size}} <- stat(path) do
       case position do
         %{"inode" => ^inode, "offset" => offset} when offset <= size ->
           {:ok, position}
@@ -75,6 +83,12 @@ defmodule TokenFlow.JsonLines do
       end)
 
     {calls, %{position | "last_at" => last_at}}
+  end
+
+  # Like `File.stat/1`, but without asking a process, which there is only one of.
+  defp stat(path) do
+    with {:ok, info} <- :file.read_file_info(path, [:raw]),
+         do: {:ok, File.Stat.from_record(info)}
   end
 
   # The bytes from `offset` up to and including a newline, or "" if there is

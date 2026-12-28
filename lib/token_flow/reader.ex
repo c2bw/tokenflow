@@ -38,6 +38,15 @@ defmodule TokenFlow.Reader do
   @callback files(root :: Path.t()) :: [Path.t()]
 
   @doc """
+  Whether the files are the `*.jsonl` ones at any depth of `root`, so that
+  `TokenFlow.Listing` can find those that changed.
+
+  Without this callback, `c:files/1` is asked each time.
+  """
+  @callback jsonl?() :: boolean()
+  @optional_callbacks jsonl?: 0
+
+  @doc """
   Returns the calls in the file at `path` that are new since `position`,
   together with the position to continue from, and the number of skipped calls if
   there are any.

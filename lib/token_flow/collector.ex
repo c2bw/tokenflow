@@ -11,6 +11,10 @@ defmodule TokenFlow.Collector do
   about every 5,000 calls and after each reader, and ends at the first commit
   that fails.
 
+  Of a harness with `*.jsonl` files, most rounds only look at those that are likely to
+  have changed, see `TokenFlow.Listing`. Once a minute, and as long as something
+  fails, a round goes through all of them.
+
   A position belongs to `"<harness>/<path below the root>"`, so it still fits when
   the folder is mounted elsewhere. A path that is not UTF-8 does not fit into the
   journal, so its key is `"<harness>//<path in Base64>"`. No other key looks like
@@ -37,6 +41,8 @@ defmodule TokenFlow.Collector do
     * `:store` - the store, `TokenFlow.Store` by default.
     * `:readers` - a list of `{harness, module, root}`, required.
     * `:interval` - the milliseconds between rounds, 5,000 by default.
+    * `:full_look` - the milliseconds between two rounds that go through all files,
+      60,000 by default.
     * `:report_skipped` - the milliseconds for which skipped calls are reported,
       an hour by default.
     * `:name` - a name to register, `TokenFlow.Collector` by default.
@@ -47,6 +53,7 @@ defmodule TokenFlow.Collector do
   require Logger
 
   alias TokenFlow.CrashReport
+  alias TokenFlow.Listing
   alias TokenFlow.Readers.Shared
   alias TokenFlow.Store
 
@@ -80,6 +87,7 @@ defmodule TokenFlow.Collector do
         :readers,
         store: Store,
         interval: 5_000,
+        full_look: 60_000,
         report_skipped: 3_600_000,
         name: __MODULE__
       ])
@@ -124,7 +132,10 @@ defmodule TokenFlow.Collector do
       store: opts[:store],
       readers: readers,
       interval: opts[:interval],
+      full_look: opts[:full_look],
       report_skipped: opts[:report_skipped],
+      # What the last full look at a harness found, as `{at, listing}`.
+      listings: %{},
       statuses: statuses,
       # When a harness last had skipped calls.
       skipped_at: %{},
@@ -157,12 +168,15 @@ defmodule TokenFlow.Collector do
   def handle_info(:round, %{round: nil} = state) do
     started = now()
 
+    prune? = state.pruned_at == nil or started - state.pruned_at >= @day * 1_000
+
     round = %{
       collector: self(),
       store: state.store,
+      listings: if(prune?, do: %{}, else: listings(state, started)),
       readers: state.readers,
       store_failing?: state.store_status != :ok,
-      prune?: state.pruned_at == nil or started - state.pruned_at >= @day * 1_000
+      prune?: prune?
     }
 
     # Linked, so that no round outlives a collector that is killed.
@@ -187,6 +201,12 @@ defmodule TokenFlow.Collector do
     end
 
     {:noreply, %{state | store_status: status}}
+  end
+
+  # A quick look keeps the time of the full one before it.
+  def handle_info({:listing, pid, harness, look, listing}, %{round: {pid, _, started}} = state) do
+    at = if look == :full, do: started, else: elem(state.listings[harness], 0)
+    {:noreply, put_in(state.listings[harness], {at, listing})}
   end
 
   def handle_info({:pruned, pid}, %{round: {pid, _, started}} = state),
@@ -221,6 +241,18 @@ defmodule TokenFlow.Collector do
 
   @impl true
   defdelegate format_status(status), to: CrashReport
+
+  # Those that can be used for a quick look. After any trouble all files count, as
+  # one that could not be read may not have changed lately.
+  defp listings(%{store_status: :ok} = state, now) do
+    for {harness, {at, listing}} <- state.listings,
+        now - at < state.full_look,
+        state.statuses[harness] in [:ok, {:failing, :skipped_calls}],
+        into: %{},
+        do: {harness, listing}
+  end
+
+  defp listings(_state, _now), do: %{}
 
   defp now, do: System.monotonic_time(:millisecond)
 
@@ -302,15 +334,22 @@ defmodule TokenFlow.Collector do
   # Returns the keys of the positions to drop, if this round looks for them.
   defp read_harnesses(round, positions) do
     Enum.reduce_while(round.readers, {:ok, []}, fn {harness, _, _} = reader, {:ok, gone} ->
-      case read_harness(round.store, reader, positions) do
-        {:ok, paths, batch, result} ->
+      case read_harness(round, reader, positions) do
+        {:ok, paths, batch, result, listing} ->
           # Before the commit: it says how the reading went, not the store.
           tell(round, {:harness, self(), harness, result})
 
           case commit(round.store, batch) do
-            :ok when round.prune? -> {:cont, {:ok, gone(reader, paths, positions) ++ gone}}
-            :ok -> {:cont, {:ok, gone}}
-            error -> {:halt, error}
+            :ok ->
+              # Only now, as a later quick look relies on all of this being read.
+              with {look, listing} <- listing,
+                   do: tell(round, {:listing, self(), harness, look, listing})
+
+              gone = if round.prune?, do: gone(reader, paths, positions) ++ gone, else: gone
+              {:cont, {:ok, gone}}
+
+            error ->
+              {:halt, error}
           end
 
         # A commit on the way failed. Not all was read, so only a failure or a
@@ -324,34 +363,35 @@ defmodule TokenFlow.Collector do
     end)
   end
 
-  # Returns the files, what is left to commit and how the reading went. If a
+  # Returns the files, what is left to commit, how the reading went and what was
+  # found for a quick look, if any. If a
   # commit on the way fails, returns its reason and how the reading went until
   # then.
-  defp read_harness(store, {_harness, _module, root} = reader, positions) do
+  defp read_harness(round, {_harness, _module, root} = reader, positions) do
     case Shared.list(root) do
-      {:ok, _} -> read_files(store, reader, positions)
-      {:error, :enoent} -> {:ok, [], @no_calls, %{@good | status: :not_found}}
-      {:error, reason} -> {:ok, [], @no_calls, %{@good | status: {:failing, reason}}}
+      {:ok, _} -> read_files(round, reader, positions)
+      {:error, :enoent} -> {:ok, [], @no_calls, %{@good | status: :not_found}, nil}
+      {:error, reason} -> {:ok, [], @no_calls, %{@good | status: {:failing, reason}}, nil}
     end
   end
 
-  defp read_files(store, {_harness, module, root} = reader, positions) do
-    case safely(fn -> Enum.to_list(module.files(root)) end) do
-      {:ok, paths} ->
-        start = {:ok, paths, @no_calls, @good}
+  defp read_files(round, {_harness, module, _root} = reader, positions) do
+    case safely(fn -> look(reader, round) end) do
+      {:ok, {paths, listing}} ->
+        start = {:ok, paths, @no_calls, @good, listing}
 
-        Enum.reduce_while(paths, start, fn path, {:ok, _, batch, result} ->
+        Enum.reduce_while(paths, start, fn path, {:ok, _, batch, result, _} ->
           key = key(reader, path)
 
-          {read, skipped} = read_file(store, module, {path, key}, positions[key], batch, 0)
+          {read, skipped} = read_file(round.store, module, {path, key}, positions[key], batch, 0)
           result = %{result | skipped: result.skipped + skipped}
 
           case read do
             {:ok, batch} ->
-              {:cont, {:ok, paths, batch, result}}
+              {:cont, {:ok, paths, batch, result, listing}}
 
             {:failed, batch, reason, detail} ->
-              {:cont, {:ok, paths, batch, failed(result, path, reason, detail)}}
+              {:cont, {:ok, paths, batch, failed(result, path, reason, detail), listing}}
 
             {:error, reason} ->
               {:halt, {:error, reason, result}}
@@ -359,9 +399,28 @@ defmodule TokenFlow.Collector do
         end)
 
       {:crashed, what} ->
-        {:ok, [], @no_calls, %{@good | status: {:failing, :crashed}, detail: what}}
+        {:ok, [], @no_calls, %{@good | status: {:failing, :crashed}, detail: what}, nil}
     end
   end
+
+  # Returns the files to read, and what a later quick look needs.
+  defp look({harness, module, root}, round) do
+    cond do
+      not jsonl?(module) ->
+        {Enum.to_list(module.files(root)), nil}
+
+      listing = round.listings[harness] ->
+        {paths, listing} = Listing.quick(listing)
+        {paths, {:quick, listing}}
+
+      true ->
+        {paths, listing} = Listing.full(root)
+        {paths, {:full, listing}}
+    end
+  end
+
+  defp jsonl?(module),
+    do: Code.ensure_loaded?(module) and function_exported?(module, :jsonl?, 0) and module.jsonl?()
 
   # The first failure gives the reason.
   defp failed(%{failed: 0} = result, path, reason, detail),

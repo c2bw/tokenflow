@@ -42,7 +42,8 @@ ENV LANG=C.UTF-8 \
     TOKEN_FLOW_DATA_DIR=/data \
     TOKEN_FLOW_CLAUDE_DIR=/harness/claude \
     TOKEN_FLOW_CODEX_DIR=/harness/codex \
-    TOKEN_FLOW_AGY_DIR=/harness/agy
+    TOKEN_FLOW_AGY_DIR=/harness/agy \
+    TOKEN_FLOW_PI_DIR=/harness/pi
 
 # TempoDB locks its folder with flock, from util-linux.
 RUN apt-get update -y && \

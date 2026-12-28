@@ -57,12 +57,14 @@ Returns current token rates (tokens per second over the last 30 seconds) per har
   "rates": {
     "claude": { "input": 142.5, "output": 18.2 },
     "codex": { "input": 0.0, "output": 0.0 },
-    "agy": { "input": 0.0, "output": 0.0 }
+    "agy": { "input": 0.0, "output": 0.0 },
+    "pi": { "input": 0.0, "output": 0.0 }
   },
   "readers": {
     "claude": { "state": "ok" },
     "codex": { "state": "ok" },
-    "agy": { "state": "not_found" }
+    "agy": { "state": "not_found" },
+    "pi": { "state": "not_found" }
   },
   "store": { "state": "ok" },
   "importing": false
@@ -72,7 +74,7 @@ Returns current token rates (tokens per second over the last 30 seconds) per har
 | Field | Type | Description |
 |---|---|---|
 | `at` | integer | Current server time in Unix seconds |
-| `rates` | object | Per-harness rates (`claude`, `codex`, `agy`) with `input` and `output` in tokens/second |
+| `rates` | object | Per-harness rates (`claude`, `codex`, `agy`, `pi`) with `input` and `output` in tokens/second |
 | `readers` | object | Status of each harness reader (see [Status fields](#status-fields)) |
 | `store` | object | Status of the storage backend (see [Status fields](#status-fields)) |
 | `importing` | boolean | `true` until the first collection round after startup completes |
@@ -107,7 +109,8 @@ Windows are aligned to UTC. The newest bar may still be filling.
   "totals": {
     "claude": { "input": 1200, "cache_write": 45000, "cache_read": 320000, "output": 8400 },
     "codex": { "input": 0, "cache_write": 0, "cache_read": 0, "output": 0 },
-    "agy": { "input": 0, "cache_write": 0, "cache_read": 0, "output": 0 }
+    "agy": { "input": 0, "cache_write": 0, "cache_read": 0, "output": 0 },
+    "pi": { "input": 0, "cache_write": 0, "cache_read": 0, "output": 0 }
   },
   "models": {
     "claude": [
@@ -115,7 +118,8 @@ Windows are aligned to UTC. The newest bar may still be filling.
       { "model": "claude-haiku-5-5", "input": 100, "cache_write": 4000, "cache_read": 20000, "output": 400 }
     ],
     "codex": [],
-    "agy": []
+    "agy": [],
+    "pi": []
   },
   "bars": [
     {
@@ -123,21 +127,24 @@ Windows are aligned to UTC. The newest bar may still be filling.
       "harnesses": {
         "claude": { "input": 60, "cache_write": 120, "cache_read": 7, "output": 30 },
         "codex": { "input": 0, "cache_write": 0, "cache_read": 0, "output": 0 },
-        "agy": { "input": 0, "cache_write": 0, "cache_read": 0, "output": 0 }
+        "agy": { "input": 0, "cache_write": 0, "cache_read": 0, "output": 0 },
+        "pi": { "input": 0, "cache_write": 0, "cache_read": 0, "output": 0 }
       },
       "models": {
         "claude": [
           { "model": "claude-opus-5-6", "input": 60, "cache_write": 120, "cache_read": 7, "output": 30 }
         ],
         "codex": [],
-        "agy": []
+        "agy": [],
+        "pi": []
       }
     }
   ],
   "readers": {
     "claude": { "state": "ok" },
     "codex": { "state": "ok" },
-    "agy": { "state": "not_found" }
+    "agy": { "state": "not_found" },
+    "pi": { "state": "not_found" }
   },
   "store": { "state": "ok" },
   "importing": false
@@ -161,7 +168,7 @@ Windows are aligned to UTC. The newest bar may still be filling.
 
 ### `readers`
 
-Each harness (`claude`, `codex`, `agy`) reports one of:
+Each harness (`claude`, `codex`, `agy`, `pi`) reports one of:
 
 - `{"state": "ok"}` — the folder exists and was read cleanly in the last round, with no calls skipped within the last hour.
 - `{"state": "not_found"}` — the configured folder does not exist.

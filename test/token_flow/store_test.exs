@@ -101,7 +101,8 @@ defmodule TokenFlow.StoreTest do
       assert %{
                "claude" => %{input: 1111, cache_write: 22, cache_read: 33, output: 44},
                "codex" => %{input: 5},
-               "agy" => @none
+               "agy" => @none,
+               "pi" => @none
              } = usage(store, "5m").totals
     end
 
@@ -805,7 +806,8 @@ defmodule TokenFlow.StoreTest do
                      %{model: "model-a", input: 110, cache_write: 1, cache_read: 2, output: 3}
                    ],
                    "codex" => [],
-                   "agy" => [Map.put(%{@none | input: 1000}, :model, "model-a")]
+                   "agy" => [Map.put(%{@none | input: 1000}, :model, "model-a")],
+                   "pi" => []
                  }
 
           assert usage.to == newest + length
@@ -817,7 +819,8 @@ defmodule TokenFlow.StoreTest do
           assert usage.totals == %{
                    "claude" => expected,
                    "codex" => @none,
-                   "agy" => %{@none | input: 1000}
+                   "agy" => %{@none | input: 1000},
+                   "pi" => @none
                  }
 
           at = Enum.find(usage.bars, &(second in &1.start..(&1.start + length - 1)))
@@ -837,7 +840,8 @@ defmodule TokenFlow.StoreTest do
                    List.last(usage.bars).harnesses
 
           for %{harnesses: harnesses} <- usage.bars,
-              do: assert(harnesses |> Map.keys() |> Enum.sort() == ["agy", "claude", "codex"])
+              do:
+                assert(harnesses |> Map.keys() |> Enum.sort() == ["agy", "claude", "codex", "pi"])
         end
       end
     end
@@ -895,8 +899,15 @@ defmodule TokenFlow.StoreTest do
 
       for {range, count, _} <- @ranges do
         usage = usage(store, range)
-        assert usage.models == %{"claude" => [], "codex" => [], "agy" => []}
-        assert usage.totals == %{"claude" => @none, "codex" => @none, "agy" => @none}
+        assert usage.models == %{"claude" => [], "codex" => [], "agy" => [], "pi" => []}
+
+        assert usage.totals == %{
+                 "claude" => @none,
+                 "codex" => @none,
+                 "agy" => @none,
+                 "pi" => @none
+               }
+
         assert length(usage.bars) == count
       end
     end
@@ -960,7 +971,8 @@ defmodule TokenFlow.StoreTest do
                 %{
                   "claude" => %{input: 2.0, output: 0.2},
                   "codex" => %{input: 0.1, output: 0.0},
-                  "agy" => %{input: 0.0, output: 0.0}
+                  "agy" => %{input: 0.0, output: 0.0},
+                  "pi" => %{input: 0.0, output: 0.0}
                 }}
 
       set_clock(context, @now + 29)
@@ -968,7 +980,7 @@ defmodule TokenFlow.StoreTest do
 
       set_clock(context, @now + 30)
       none = %{input: 0.0, output: 0.0}
-      assert Store.rates(store) == {:ok, Map.new(~w(claude codex agy), &{&1, none})}
+      assert Store.rates(store) == {:ok, Map.new(~w(claude codex agy pi), &{&1, none})}
     end
 
     test "count a call once, and none that isn't accepted or too large", context do

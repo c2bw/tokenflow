@@ -195,7 +195,8 @@ defmodule TokenFlow.RouterTest do
       assert rates == %{
                "claude" => %{"input" => 6.0, "output" => 1.0},
                "codex" => %{"input" => 0.0, "output" => 0.0},
-               "agy" => %{"input" => 0.0, "output" => 0.0}
+               "agy" => %{"input" => 0.0, "output" => 0.0},
+               "pi" => %{"input" => 0.0, "output" => 0.0}
              }
     end
 
@@ -209,10 +210,15 @@ defmodule TokenFlow.RouterTest do
       assert to - from == 3_600
 
       counts = %{"input" => 60, "cache_write" => 120, "cache_read" => 7, "output" => 30}
-      assert totals == %{"claude" => counts, "codex" => @zero, "agy" => @zero}
+      assert totals == %{"claude" => counts, "codex" => @zero, "agy" => @zero, "pi" => @zero}
 
       assert body["models"] ==
-               %{"claude" => [Map.put(counts, "model", "model-a")], "codex" => [], "agy" => []}
+               %{
+                 "claude" => [Map.put(counts, "model", "model-a")],
+                 "codex" => [],
+                 "agy" => [],
+                 "pi" => []
+               }
 
       assert Enum.map(bars, & &1["start"]) == Enum.to_list(from..(to - 120)//120)
       assert Enum.all?(bars, &(Map.keys(&1) == ["harnesses", "models", "start"]))

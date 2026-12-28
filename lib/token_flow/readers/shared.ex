@@ -11,7 +11,7 @@ defmodule TokenFlow.Readers.Shared do
   gives `[]`.
   """
   @spec jsonl_files(Path.t()) :: [Path.t()]
-  def jsonl_files(root), do: root |> walk() |> Enum.sort()
+  def jsonl_files(root), do: root |> walk() |> elem(0) |> Enum.map(&elem(&1, 0)) |> Enum.sort()
 
   @doc """
   Like `File.ls/1`, but with the names that are not UTF-8.
@@ -40,12 +40,11 @@ defmodule TokenFlow.Readers.Shared do
 
   @doc """
   Says whether the format looks changed, given the usage objects of all lines of a
-  read that should have one: there are some, and none has both `input_tokens` and
-  `output_tokens`.
+  read that should have one: there are some, and `valid?` holds for none of them.
   """
-  @spec check_usages([term()]) :: :ok | {:error, :unexpected_format}
-  def check_usages(usages) do
-    if usages != [] and not Enum.any?(usages, &usage?/1),
+  @spec check_usages([term()], (term() -> boolean())) :: :ok | {:error, :unexpected_format}
+  def check_usages(usages, valid? \\ &usage?/1) do
+    if usages != [] and not Enum.any?(usages, valid?),
       do: {:error, :unexpected_format},
       else: :ok
   end
@@ -64,24 +63,42 @@ defmodule TokenFlow.Readers.Shared do
 
   def usage?(_usage), do: false
 
+  @doc """
+  Finds all `*.jsonl` files and all folders below `folder`, each with the Unix time
+  of its last change. Links are not followed.
+  """
+  @spec walk(Path.t()) :: {files :: [{Path.t(), integer()}], folders :: [{Path.t(), integer()}]}
   # Not `Path.wildcard/2`: folder names may contain glob characters.
-  defp walk(folder) do
+  def walk(folder), do: walk(folder, {[], []})
+
+  @doc "Like `walk/1`, for these entries themselves and what is below them."
+  @spec walk_entries([Path.t()]) ::
+          {files :: [{Path.t(), integer()}], folders :: [{Path.t(), integer()}]}
+  def walk_entries(paths), do: Enum.reduce(paths, {[], []}, &entry/2)
+
+  defp walk(folder, found) do
     case list(folder) do
-      {:ok, names} -> Enum.flat_map(names, &entry(Path.join(folder, &1)))
-      {:error, _} -> []
+      {:ok, names} -> Enum.reduce(names, found, &entry(Path.join(folder, &1), &2))
+      {:error, _} -> found
     end
   end
 
-  defp entry(path) do
-    case File.lstat(path) do
-      {:ok, %File.Stat{type: :directory}} ->
-        walk(path)
+  defp entry(path, {files, folders} = found) do
+    # Raw, as asking the file server for each file takes much longer.
+    case :file.read_link_info(path, [:raw, time: :posix]) do
+      {:ok, info} ->
+        %File.Stat{type: type, mtime: changed} = File.Stat.from_record(info)
 
-      {:ok, %File.Stat{type: :regular}} ->
-        if String.ends_with?(path, ".jsonl"), do: [path], else: []
+        cond do
+          type == :directory -> walk(path, {files, [{path, changed} | folders]})
+          type == :regular and jsonl?(path) -> {[{path, changed} | files], folders}
+          true -> found
+        end
 
-      _ ->
-        []
+      {:error, _} ->
+        found
     end
   end
+
+  defp jsonl?(path), do: String.ends_with?(path, ".jsonl")
 end

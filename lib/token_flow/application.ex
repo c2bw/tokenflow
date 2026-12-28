@@ -23,7 +23,8 @@ defmodule TokenFlow.Application do
     readers = [
       {:claude, Readers.Claude, settings.claude_dir},
       {:codex, Readers.Codex, settings.codex_dir},
-      {:agy, Readers.Agy, settings.agy_dir}
+      {:agy, Readers.Agy, settings.agy_dir},
+      {:pi, Readers.Pi, settings.pi_dir}
     ]
 
     [

@@ -23,7 +23,8 @@ defmodule TokenFlow.ConfigTest do
              interval: 5,
              claude_dir: Path.expand("~/.claude/projects"),
              codex_dir: Path.expand("~/.codex/sessions"),
-             agy_dir: Path.expand("~/.gemini/antigravity-cli/conversations")
+             agy_dir: Path.expand("~/.gemini/antigravity-cli/conversations"),
+             pi_dir: Path.expand("~/.pi/agent/sessions")
            }
   end
 
@@ -36,7 +37,8 @@ defmodule TokenFlow.ConfigTest do
         "TOKEN_FLOW_INTERVAL" => "2",
         "TOKEN_FLOW_CLAUDE_DIR" => "/in/claude",
         "TOKEN_FLOW_CODEX_DIR" => "/in/codex",
-        "TOKEN_FLOW_AGY_DIR" => "/in/agy"
+        "TOKEN_FLOW_AGY_DIR" => "/in/agy",
+        "TOKEN_FLOW_PI_DIR" => "/in/pi"
       })
 
     assert {:ok, settings} = Config.load(env)
@@ -44,7 +46,13 @@ defmodule TokenFlow.ConfigTest do
     assert %{data_dir: "/srv/data", bind: {0, 0, 0, 0, 0, 0, 0, 0}, port: 8080, interval: 2} =
              settings
 
-    assert %{claude_dir: "/in/claude", codex_dir: "/in/codex", agy_dir: "/in/agy"} = settings
+    assert %{
+             claude_dir: "/in/claude",
+             codex_dir: "/in/codex",
+             agy_dir: "/in/agy",
+             pi_dir: "/in/pi"
+           } =
+             settings
   end
 
   test "an empty variable counts as unset" do

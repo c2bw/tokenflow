@@ -96,7 +96,7 @@ defmodule TokenFlow.Store do
   @max_count 2 ** 63 - 1
   @max_model_bytes 255
 
-  @harnesses ~w(claude codex agy)
+  @harnesses ~w(claude codex agy pi)
   @fields [:input, :cache_write, :cache_read, :output]
   @field_names Map.new(@fields, &{&1, Atom.to_string(&1)})
   @zero Map.new(@fields, &{&1, 0})
@@ -133,7 +133,7 @@ defmodule TokenFlow.Store do
           output: non_neg_integer()
         }
 
-  @typedoc ~S(Has all of `"claude"`, `"codex"` and `"agy"`.)
+  @typedoc ~S(Has all of `"claude"`, `"codex"`, `"agy"` and `"pi"`.)
   @type by_harness(value) :: %{String.t() => value}
 
   @typedoc """
