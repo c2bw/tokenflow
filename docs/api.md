@@ -44,10 +44,10 @@ Returns current token rates (tokens per second over the last 30 seconds) per har
 
 - `rates.<harness>.input` includes both plain input and cache writes (`input + cache_write`).
 - `rates.<harness>.output` includes output and reasoning tokens.
-- A call counts as soon as it has been read (see `TOKEN_FLOW_INTERVAL`), until 30 seconds after it finished.
+- A call counts for 30 seconds from the moment it has been read (see `TOKEN_FLOW_INTERVAL`). Calls more than 5 minutes old by then, as in an import, are left out.
 - Harnesses only record counts when a call finishes, so the rates jump with each call and are zero during a long one.
-- AGY's counts often arrive later than that, so its rates are mostly zero. They are complete in `/v1/usage`.
-- After a restart, the rates begin with the calls read from then on.
+- AGY's counts arrive late and many at once, so its rates come after a pause and as a peak.
+- After a restart, the rates begin with the calls read from then on, which can include those of the last 5 minutes at once.
 
 **Response (`200 OK`)**
 

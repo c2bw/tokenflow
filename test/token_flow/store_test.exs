@@ -940,13 +940,15 @@ defmodule TokenFlow.StoreTest do
   end
 
   describe "rates" do
-    test "are of the calls of the last 30 seconds, at once", context do
+    test "are of the calls that came in the last 30 seconds, at once", context do
       store = start!(context)
 
       calls = [
         call(@now, input: 30, cache_write: 15, cache_read: 999, output: 3),
-        call(@now - 29, input: 15, output: 3),
-        call(@now - 30, input: 6000, output: 6000),
+        # Harnesses write a call down up to minutes after the time that they give it.
+        call(@now - 299, input: 15, output: 3),
+        # As in an import.
+        call(@now - 300, input: 6000, output: 6000),
         # The clock of the harness may be ahead.
         call(@now + 100, harness: :codex, input: 3)
       ]
@@ -961,8 +963,8 @@ defmodule TokenFlow.StoreTest do
                   "agy" => %{input: 0.0, output: 0.0}
                 }}
 
-      set_clock(context, @now + 1)
-      assert {:ok, %{"claude" => %{input: 1.5, output: 0.1}}} = Store.rates(store)
+      set_clock(context, @now + 29)
+      assert {:ok, %{"claude" => %{input: 2.0, output: 0.2}}} = Store.rates(store)
 
       set_clock(context, @now + 30)
       none = %{input: 0.0, output: 0.0}
@@ -999,12 +1001,13 @@ defmodule TokenFlow.StoreTest do
 
     test "of a steady flow are the same at every second", context do
       store = start!(context)
-      :ok = Store.commit(for(s <- 1..100, do: call(@now - s, output: 50)), %{}, store)
 
-      for second <- 0..9 do
+      for second <- 1..45 do
         set_clock(context, @now + second)
-        :ok = Store.commit([call(@now + second, output: 50)], %{}, store)
-        assert {:ok, %{"claude" => %{output: 50.0}}} = Store.rates(store)
+        # Written down a while after its time.
+        :ok = Store.commit([call(@now + second - 35, output: 50)], %{}, store)
+        {:ok, %{"claude" => %{output: output}}} = Store.rates(store)
+        assert output == min(second, 30) * 50 / 30
       end
     end
 

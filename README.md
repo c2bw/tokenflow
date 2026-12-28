@@ -151,7 +151,7 @@ Each finished model call records four separate counts:
 New input is `input + cache_write` (reported as `input` in `/v1/now` rates). Cache reads are kept separate.
 
 - Harness folders are polled every 5 seconds (`TOKEN_FLOW_INTERVAL`); harnesses record counts when a call finishes.
-- **AGY lag:** AGY writes to SQLite in WAL mode and tokenflow opens it read-only without touching WAL files, so AGY counts typically appear ~30 seconds after a pause (or later during long unbroken runs). Calls are still stored at their actual finish time, so the history is complete, but the live rates of `/v1/now` look back only 30 seconds and rarely include AGY.
+- **AGY lag:** AGY writes to SQLite in WAL mode and tokenflow opens it read-only without touching WAL files, so AGY counts typically appear ~30 seconds after a pause (or later during long unbroken runs). Calls are still stored at their actual finish time, so the history is right, but the live rates of `/v1/now` show them when they arrive.
 - **Retention:** First start imports the last 30 days from disk while the API stays responsive (`importing: true` until done). 10-second detail is kept for 30 days and hourly totals for 1 year.
 
 ## Configuration

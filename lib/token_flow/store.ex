@@ -115,6 +115,8 @@ defmodule TokenFlow.Store do
 
   # The seconds over which `rates/2` takes the mean.
   @rate_seconds 30
+  # A call that is older than this when it comes in is history, as in an import.
+  @fresh_seconds 300
 
   @type counts :: %{
           input: non_neg_integer(),
@@ -223,7 +225,11 @@ defmodule TokenFlow.Store do
   Returns the tokens per second of the last 30 seconds, where `input` includes
   what was written to a cache.
 
-  A call counts from the moment it is accepted until 30 seconds after its finish.
+  A call counts for 30 seconds from the moment it is accepted, if its own time was
+  within the last 5 minutes. That time is not used for more, as harnesses write a
+  call down later: Claude gives it the time at which its first part was complete,
+  which can be half a minute earlier, and AGY's calls come in after a pause.
+
   These calls are only in memory, so after a start the rates begin with the calls
   that are accepted from then on.
 
@@ -260,7 +266,7 @@ defmodule TokenFlow.Store do
       # All from `seen_from` on are here.
       seen: %{},
       seen_from: 0,
-      # The calls of the last seconds as `{at, harness, input, output}`.
+      # The calls accepted in the last seconds as `{accepted_at, harness, input, output}`.
       recent: []
     }
 
@@ -648,14 +654,12 @@ defmodule TokenFlow.Store do
   defp add_recent(state, calls) do
     now = state.clock.()
 
-    # A call after the present moment counts as one of now, as in the windows.
-    # Counts that are too large were dropped there.
+    # Counts that are too large are not stored either.
     new =
       for %{at: at} = call <- calls,
+          at > now - @fresh_seconds * @microseconds,
           Enum.all?(@fields, &(Map.fetch!(call, &1) <= @max_count)),
-          do:
-            {min(at, now), Atom.to_string(call.harness), call.input + call.cache_write,
-             call.output}
+          do: {now, Atom.to_string(call.harness), call.input + call.cache_write, call.output}
 
     %{state | recent: Enum.filter(new ++ state.recent, &recent?(&1, now))}
   end
