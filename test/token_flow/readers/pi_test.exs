@@ -166,7 +166,11 @@ defmodule TokenFlow.Readers.PiTest do
     files =
       for name <- ["--x--/s.jsonl", "--x--/s/r/run-0/session.jsonl"], do: Path.join(root, name)
 
-    for file <- files, do: File.mkdir_p!(Path.dirname(file)) && File.write!(file, "")
+    for file <- files do
+      File.mkdir_p!(Path.dirname(file))
+      File.write!(file, "")
+    end
+
     assert Pi.files(root) == Enum.sort(files)
   end
 end
