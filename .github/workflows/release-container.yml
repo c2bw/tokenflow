@@ -1,8 +1,9 @@
-name: Release Container (GHCR)
+name: Publish Container (GHCR)
 
-# Only on a version tag or by hand, never on a push to a branch.
+# Runs on pushes to main, version tags, or manual dispatch.
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -117,9 +118,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # :sha-<commit> always. A version tag also gets :<version>, and moves :main,
-      # which compose.yml names, if it is the highest one. By hand, :main moves
-      # only from the main branch.
+      # :sha-<commit> always. A push to main (or manual run on main) moves
+      # :main, which compose.yml names. A version tag also gets :<version>, and
+      # moves :main if it is the highest one.
       - name: Create and push multi-arch manifest
         shell: bash
         run: |

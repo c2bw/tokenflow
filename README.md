@@ -34,7 +34,7 @@ Save the following as `compose.yml` (or use the [`compose.yml`](compose.yml) inc
 ```yaml
 services:
   token_flow:
-    # Tracks the latest release; pin a specific version with e.g. :0.1.0
+    # Tracks main; pin a release version with e.g. :0.1.0
     image: ghcr.io/c2bw/token_flow:main
     restart: unless-stopped
     # Run as your UID/GID so the container can read your harness session folders.

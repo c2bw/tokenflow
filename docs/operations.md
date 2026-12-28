@@ -85,15 +85,12 @@ After a clock correction, dropped items are logged:
 
 If drops continue after fixing the host clock, restart the service first (`docker compose restart`). If TempoDB has not yet deleted expired segment files on disk, restarting clears the shifted watermark immediately. Otherwise, normal ingestion resumes automatically once real time passes the watermark. Do not wipe `data/` to work around this, as doing so destroys the 1-year hourly history.
 
-## Releasing container images
+## Publishing container images
 
-Pushing a version tag `v<version>` (for example `v0.1.0`) matching `version` in [`mix.exs`](../mix.exs) triggers [`.github/workflows/release-container.yml`](../.github/workflows/release-container.yml):
+[`.github/workflows/release-container.yml`](../.github/workflows/release-container.yml) builds, verifies, and publishes multi-arch (`linux/amd64`, `linux/arm64`) images to GHCR after the full CI suite passes:
 
-1. Runs the full CI suite (tests, formatting, compiler warnings, amd64 and arm64 container verification).
-2. Builds and verifies multi-arch (`linux/amd64`, `linux/arm64`) images and publishes them to GHCR:
-   - `ghcr.io/<owner>/token_flow:sha-<commit>`
-   - `ghcr.io/<owner>/token_flow:<version>`
-   - `ghcr.io/<owner>/token_flow:main` (updated when the tag is the highest semantic version)
+- **Push to `main` (or manual dispatch on `main`):** publishes `ghcr.io/<owner>/token_flow:sha-<commit>` and updates `ghcr.io/<owner>/token_flow:main`.
+- **Push of a version tag `v<version>` (for example `v0.1.0` matching `version` in [`mix.exs`](../mix.exs)):** publishes `ghcr.io/<owner>/token_flow:sha-<commit>` and `ghcr.io/<owner>/token_flow:<version>`, and updates `ghcr.io/<owner>/token_flow:main` when it is the highest semantic version.
 
 > [!NOTE]
 > A newly published GHCR package is private by default until its visibility is set to public in the GitHub package settings.
