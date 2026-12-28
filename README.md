@@ -43,6 +43,7 @@ services:
       - "${TOKEN_FLOW_ADDRESS:-127.0.0.1}:4100:4100"
     environment:
       TOKEN_FLOW_TOKEN_FILE: /run/secrets/token
+      TOKEN_FLOW_INTERVAL: ${TOKEN_FLOW_INTERVAL:-5}
     secrets:
       - token
     volumes:
@@ -149,8 +150,8 @@ Each finished model call records four separate counts:
 
 New input is `input + cache_write` (reported as `input` in `/v1/now` rates). Cache reads are kept separate.
 
-- Harness folders are polled every 10 seconds; harnesses record counts when a call finishes.
-- **AGY lag:** AGY writes to SQLite in WAL mode and tokenflow opens it read-only without touching WAL files, so AGY counts typically appear ~30 seconds after a pause (or later during long unbroken runs). Calls are still stored at their actual finish time.
+- Harness folders are polled every 5 seconds (`TOKEN_FLOW_INTERVAL`); harnesses record counts when a call finishes.
+- **AGY lag:** AGY writes to SQLite in WAL mode and tokenflow opens it read-only without touching WAL files, so AGY counts typically appear ~30 seconds after a pause (or later during long unbroken runs). Calls are still stored at their actual finish time, so the history is complete, but the live rates of `/v1/now` look back only 30 seconds and rarely include AGY.
 - **Retention:** First start imports the last 30 days from disk while the API stays responsive (`importing: true` until done). 10-second detail is kept for 30 days and hourly totals for 1 year.
 
 ## Configuration
@@ -166,6 +167,7 @@ Empty values count as unset. tokenflow refuses to start if a setting is invalid.
 | `TOKEN_FLOW_DATA_DIR` | `./data` | Data directory (`db/` and `journal.json`) |
 | `TOKEN_FLOW_BIND` | `127.0.0.1` | IPv4 or IPv6 bind address (`0.0.0.0` inside the container) |
 | `TOKEN_FLOW_PORT` | `4100` | Listen port (`1`–`65535`) |
+| `TOKEN_FLOW_INTERVAL` | `5` | Seconds between two looks at the harness folders (`1`–`30`) |
 | `TOKEN_FLOW_CLAUDE_DIR` | `~/.claude/projects` | Claude Code projects folder |
 | `TOKEN_FLOW_CODEX_DIR` | `~/.codex/sessions` | Codex sessions folder |
 | `TOKEN_FLOW_AGY_DIR` | `~/.gemini/antigravity-cli/conversations` | AGY conversations folder |
@@ -177,6 +179,7 @@ Empty values count as unset. tokenflow refuses to start if a setting is invalid.
 | `TOKEN_FLOW_UID` | *(required)* | Host user ID for reading harness folders and owning `./data` |
 | `TOKEN_FLOW_GID` | *(required)* | Host group ID |
 | `TOKEN_FLOW_ADDRESS` | `127.0.0.1` | Host IP to publish port `4100` on |
+| `TOKEN_FLOW_INTERVAL` | `5` | Seconds between two looks at the harness folders (`1`–`30`) |
 | `TOKEN_FLOW_CLAUDE_HOST_DIR` | `${HOME}/.claude/projects` | Host path mounted to `/harness/claude` |
 | `TOKEN_FLOW_CODEX_HOST_DIR` | `${HOME}/.codex/sessions` | Host path mounted to `/harness/codex` |
 | `TOKEN_FLOW_AGY_HOST_DIR` | `${HOME}/.gemini/antigravity-cli/conversations` | Host path mounted to `/harness/agy` |
@@ -186,7 +189,7 @@ Empty values count as unset. tokenflow refuses to start if a setting is invalid.
 All replies are JSON. Every `/v1` route requires `Authorization: Bearer <token>`.
 
 - `GET /health` — `{"status":"ok"}`, or `503` when new counts cannot be stored; no auth required
-- `GET /v1/now` — current per-harness token rates (last minute), reader/store health, and `importing` flag
+- `GET /v1/now` — current per-harness token rates (last 30 seconds), reader/store health, and `importing` flag
 - `GET /v1/usage?range=<range>` — totals per harness and per model, and time-series bars, for `5m`, `30m`, `1h`, `6h`, `24h`, `7d`, `30d`, or `1y`
 
 See [docs/api.md](docs/api.md) for full schemas, examples, status codes, and error responses.

@@ -96,6 +96,7 @@ defmodule TokenFlow.ApplicationTest do
       data_dir: Path.join(dir, "data"),
       bind: {127, 0, 0, 1},
       port: 0,
+      interval: 5,
       claude_dir: Path.join(dir, "claude"),
       codex_dir: Path.join(dir, "codex"),
       agy_dir: Path.join(dir, "agy")

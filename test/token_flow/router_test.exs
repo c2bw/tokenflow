@@ -167,8 +167,7 @@ defmodule TokenFlow.RouterTest do
 
     setup %{tmp_dir: dir} do
       store = start_supervised!({Store, dir: dir, name: :"router_#{System.unique_integer()}"})
-      # In a finished window of the last minute.
-      at = System.system_time(:microsecond) - 20_000_000
+      at = System.system_time(:microsecond)
 
       call = %Call{
         harness: :claude,
@@ -194,7 +193,7 @@ defmodule TokenFlow.RouterTest do
       assert at in before..System.os_time(:second)
 
       assert rates == %{
-               "claude" => %{"input" => 3.0, "output" => 0.5},
+               "claude" => %{"input" => 6.0, "output" => 1.0},
                "codex" => %{"input" => 0.0, "output" => 0.0},
                "agy" => %{"input" => 0.0, "output" => 0.0}
              }

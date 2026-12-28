@@ -1,6 +1,6 @@
 defmodule TokenFlow.Collector do
   @moduledoc """
-  Runs the readers every 10 seconds and hands their calls to the store.
+  Runs the readers every few seconds and hands their calls to the store.
 
   A round runs in its own process, so that `status/1` answers at once also
   during a long import. There is never more than one. The next one starts an
@@ -36,7 +36,7 @@ defmodule TokenFlow.Collector do
 
     * `:store` - the store, `TokenFlow.Store` by default.
     * `:readers` - a list of `{harness, module, root}`, required.
-    * `:interval` - the milliseconds between rounds, 10,000 by default.
+    * `:interval` - the milliseconds between rounds, 5,000 by default.
     * `:report_skipped` - the milliseconds for which skipped calls are reported,
       an hour by default.
     * `:name` - a name to register, `TokenFlow.Collector` by default.
@@ -79,7 +79,7 @@ defmodule TokenFlow.Collector do
       Keyword.validate!(opts, [
         :readers,
         store: Store,
-        interval: 10_000,
+        interval: 5_000,
         report_skipped: 3_600_000,
         name: __MODULE__
       ])

@@ -113,6 +113,9 @@ defmodule TokenFlow.Store do
     "1y" => {7 * @day, 52}
   }
 
+  # The seconds over which `rates/2` takes the mean.
+  @rate_seconds 30
+
   @type counts :: %{
           input: non_neg_integer(),
           cache_write: non_neg_integer(),
@@ -217,11 +220,12 @@ defmodule TokenFlow.Store do
   end
 
   @doc """
-  Returns the tokens per second of the last minute, where `input` includes what
-  was written to a cache.
+  Returns the tokens per second of the last 30 seconds, where `input` includes
+  what was written to a cache.
 
-  The minute is the last six windows that have ended. The one that is still
-  filling would make the rate too low.
+  A call counts from the moment it is accepted until 30 seconds after its finish.
+  These calls are only in memory, so after a start the rates begin with the calls
+  that are accepted from then on.
 
   Exits if the store takes longer than `timeout`.
   """
@@ -255,7 +259,9 @@ defmodule TokenFlow.Store do
       # The hashes of counted calls, with the start of their window in seconds.
       # All from `seen_from` on are here.
       seen: %{},
-      seen_from: 0
+      seen_from: 0,
+      # The calls of the last seconds as `{at, harness, input, output}`.
+      recent: []
     }
 
     with :ok <- File.mkdir_p(dir),
@@ -300,7 +306,7 @@ defmodule TokenFlow.Store do
   def handle_call({:usage, range, bar, count}, _from, state),
     do: {:reply, read_usage(state, range, bar, count), state}
 
-  def handle_call(:rates, _from, state), do: {:reply, read_rates(state), state}
+  def handle_call(:rates, _from, state), do: {:reply, {:ok, read_rates(state)}, state}
 
   # Without TempoDB only a new start helps, and it settles what was open.
   @impl true
@@ -322,9 +328,10 @@ defmodule TokenFlow.Store do
     merged = Map.merge(journal.positions, positions)
 
     # A call and its hash are in the same batch, as it is the calls that are split.
+    new = new_calls(state, calls)
+
     batches =
-      state
-      |> new_calls(calls)
+      new
       |> Enum.chunk_every(@batch_calls)
       |> Enum.map(&batch/1)
       |> Enum.reject(fn {points, _} -> points == [] end)
@@ -334,15 +341,17 @@ defmodule TokenFlow.Store do
       {:ok, state}
     else
       number = last + length(batches)
-      write_journal(state, %Journal{number: number, batches: batches, positions: merged})
+      journal = %Journal{number: number, batches: batches, positions: merged}
+      write_journal(state, journal, for({call, _, _} <- new, do: call))
     end
   end
 
-  defp write_journal(state, journal) do
+  defp write_journal(state, journal, calls) do
     case Journal.write(state.path, journal) do
       :ok ->
         state.hook.(:journaled)
-        state = add_seen(%{state | journal: journal, pending?: true})
+        state = state |> add_recent(calls) |> Map.merge(%{journal: journal, pending?: true})
+        state = add_seen(state)
         write(state, journal.batches, 0)
 
       # TempoDB has nothing of this yet, so it does not matter which journal a
@@ -636,19 +645,36 @@ defmodule TokenFlow.Store do
     Enum.sort_by(models, &{-(&1.input + &1.cache_write + &1.output), &1.model})
   end
 
+  defp add_recent(state, calls) do
+    now = state.clock.()
+
+    # A call after the present moment counts as one of now, as in the windows.
+    # Counts that are too large were dropped there.
+    new =
+      for %{at: at} = call <- calls,
+          Enum.all?(@fields, &(Map.fetch!(call, &1) <= @max_count)),
+          do:
+            {min(at, now), Atom.to_string(call.harness), call.input + call.cache_write,
+             call.output}
+
+    %{state | recent: Enum.filter(new ++ state.recent, &recent?(&1, now))}
+  end
+
+  # A time to come is from before the clock went back.
+  defp recent?({at, _, _, _}, now),
+    do: at > now - @rate_seconds * @microseconds and at <= now
+
   defp read_rates(state) do
-    to = window(seconds(state))
+    now = state.clock.()
+    recent = Enum.filter(state.recent, &recent?(&1, now))
 
-    with {:ok, rows} <- sums(state, to - 60, to, group_by: [:harness]) do
-      found = Map.new(rows, &{&1.tags["harness"], counts(&1)})
+    Map.new(@harnesses, fn harness ->
+      calls = for {_, ^harness, input, output} <- recent, do: {input, output}
+      {input, output} = Enum.unzip(calls)
 
-      {:ok,
-       Map.new(@harnesses, fn harness ->
-         counts = found[harness] || @zero
-         input = counts.input + counts.cache_write
-         {harness, %{input: input / 60, output: counts.output / 60}}
-       end)}
-    end
+      {harness,
+       %{input: Enum.sum(input) / @rate_seconds, output: Enum.sum(output) / @rate_seconds}}
+    end)
   end
 
   defp sums(state, from, to, opts) do

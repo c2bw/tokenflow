@@ -394,7 +394,6 @@ defmodule TokenFlow.StoreTest do
       for _ <- 1..2 do
         assert {:error, _} = Store.commit([call(@now, input: 10)], %{}, store)
         assert Store.usage("1h", store) == {:error, :closed}
-        assert Store.rates(store) == {:error, :closed}
       end
 
       File.rm!(db)
@@ -941,17 +940,15 @@ defmodule TokenFlow.StoreTest do
   end
 
   describe "rates" do
-    test "are the last six finished windows divided by 60", context do
+    test "are of the calls of the last 30 seconds, at once", context do
       store = start!(context)
-      window = @now - 6
 
       calls = [
-        # Of the window that is still filling.
-        call(window, input: 6000, output: 6000),
-        call(window - 1, input: 60, cache_write: 30, cache_read: 999, output: 6),
-        call(window - 60, input: 30, output: 6),
-        call(window - 61, input: 6000, output: 6000),
-        call(window - 10, harness: :codex, input: 6)
+        call(@now, input: 30, cache_write: 15, cache_read: 999, output: 3),
+        call(@now - 29, input: 15, output: 3),
+        call(@now - 30, input: 6000, output: 6000),
+        # The clock of the harness may be ahead.
+        call(@now + 100, harness: :codex, input: 3)
       ]
 
       :ok = Store.commit(calls, %{}, store)
@@ -964,8 +961,40 @@ defmodule TokenFlow.StoreTest do
                   "agy" => %{input: 0.0, output: 0.0}
                 }}
 
-      set_clock(context, @now + 120)
-      assert {:ok, %{"claude" => %{input: +0.0, output: +0.0}}} = Store.rates(store)
+      set_clock(context, @now + 1)
+      assert {:ok, %{"claude" => %{input: 1.5, output: 0.1}}} = Store.rates(store)
+
+      set_clock(context, @now + 30)
+      none = %{input: 0.0, output: 0.0}
+      assert Store.rates(store) == {:ok, Map.new(~w(claude codex agy), &{&1, none})}
+    end
+
+    test "count a call once, and none that isn't accepted or too large", context do
+      {faults, opts} = faults()
+      store = start!(context, opts)
+      call = call(@now, output: 30)
+      :ok = Store.commit([call, call], %{}, store)
+      :ok = Store.commit([call, call(@now, input: 2 ** 63)], %{}, store)
+      assert {:ok, %{"claude" => %{output: 1.0}}} = Store.rates(store)
+
+      # Accepted, although it is not in TempoDB yet, and the one after it is not.
+      Agent.update(faults, fn _ -> @lost end)
+      {:error, _} = Store.commit([call(@now, output: 30)], %{}, store)
+      {:error, _} = Store.commit([call(@now, output: 30)], %{}, store)
+      assert {:ok, %{"claude" => %{output: 2.0}}} = Store.rates(store)
+
+      Agent.update(faults, fn _ -> [] end)
+      :ok = Store.commit([], %{}, store)
+      assert {:ok, %{"claude" => %{output: 2.0}}} = Store.rates(store)
+    end
+
+    test "leave out what is ahead of a clock that went back", context do
+      store = start!(context)
+      :ok = Store.commit([call(@now, output: 30)], %{}, store)
+      set_clock(context, @now - 100)
+      assert {:ok, %{"claude" => %{output: +0.0}}} = Store.rates(store)
+      :ok = Store.commit([call(@now - 100, output: 60)], %{}, store)
+      assert {:ok, %{"claude" => %{output: 2.0}}} = Store.rates(store)
     end
 
     test "of a steady flow are the same at every second", context do

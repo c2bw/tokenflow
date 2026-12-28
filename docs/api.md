@@ -40,12 +40,14 @@ Says whether the service runs and can store new counts. It responds immediately 
 
 ### `GET /v1/now`
 
-Returns current token rates (tokens per second over the last minute) per harness, along with reader, store, and import status.
+Returns current token rates (tokens per second over the last 30 seconds) per harness, along with reader, store, and import status.
 
 - `rates.<harness>.input` includes both plain input and cache writes (`input + cache_write`).
 - `rates.<harness>.output` includes output and reasoning tokens.
-- The minute is made of the last six finished 10-second windows, so a call shows up once its window has ended.
-- Harnesses only record counts when a call finishes, so a 60-second window smooths out bursts between calls.
+- A call counts as soon as it has been read (see `TOKEN_FLOW_INTERVAL`), until 30 seconds after it finished.
+- Harnesses only record counts when a call finishes, so the rates jump with each call and are zero during a long one.
+- AGY's counts often arrive later than that, so its rates are mostly zero. They are complete in `/v1/usage`.
+- After a restart, the rates begin with the calls read from then on.
 
 **Response (`200 OK`)**
 

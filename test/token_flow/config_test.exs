@@ -20,6 +20,7 @@ defmodule TokenFlow.ConfigTest do
              data_dir: Path.expand("./data"),
              bind: {127, 0, 0, 1},
              port: 4100,
+             interval: 5,
              claude_dir: Path.expand("~/.claude/projects"),
              codex_dir: Path.expand("~/.codex/sessions"),
              agy_dir: Path.expand("~/.gemini/antigravity-cli/conversations")
@@ -32,6 +33,7 @@ defmodule TokenFlow.ConfigTest do
         "TOKEN_FLOW_DATA_DIR" => "/srv/data",
         "TOKEN_FLOW_BIND" => "::",
         "TOKEN_FLOW_PORT" => "8080",
+        "TOKEN_FLOW_INTERVAL" => "2",
         "TOKEN_FLOW_CLAUDE_DIR" => "/in/claude",
         "TOKEN_FLOW_CODEX_DIR" => "/in/codex",
         "TOKEN_FLOW_AGY_DIR" => "/in/agy"
@@ -39,15 +41,21 @@ defmodule TokenFlow.ConfigTest do
 
     assert {:ok, settings} = Config.load(env)
 
-    assert %{data_dir: "/srv/data", bind: {0, 0, 0, 0, 0, 0, 0, 0}, port: 8080} = settings
+    assert %{data_dir: "/srv/data", bind: {0, 0, 0, 0, 0, 0, 0, 0}, port: 8080, interval: 2} =
+             settings
 
     assert %{claude_dir: "/in/claude", codex_dir: "/in/codex", agy_dir: "/in/agy"} = settings
   end
 
   test "an empty variable counts as unset" do
-    env = Map.merge(@env, %{"TOKEN_FLOW_PORT" => "", "TOKEN_FLOW_TOKEN_FILE" => ""})
+    env =
+      Map.merge(@env, %{
+        "TOKEN_FLOW_PORT" => "",
+        "TOKEN_FLOW_INTERVAL" => "",
+        "TOKEN_FLOW_TOKEN_FILE" => ""
+      })
 
-    assert {:ok, %{port: 4100}} = Config.load(env)
+    assert {:ok, %{port: 4100, interval: 5}} = Config.load(env)
   end
 
   test "the token is trimmed" do
@@ -93,6 +101,18 @@ defmodule TokenFlow.ConfigTest do
 
     for port <- ["0", "65536", "-1", "80x", "t0ken"] do
       assert error(Map.put(@env, "TOKEN_FLOW_PORT", port)) =~ "TOKEN_FLOW_PORT"
+    end
+  end
+
+  test "an interval is of 1 to 30 whole seconds" do
+    for good <- [1, 30] do
+      env = Map.put(@env, "TOKEN_FLOW_INTERVAL", "#{good}")
+      assert {:ok, %{interval: ^good}} = Config.load(env)
+    end
+
+    for bad <- ["0", "31", "-1", "2.5", "5s", "t0ken"] do
+      assert error(Map.put(@env, "TOKEN_FLOW_INTERVAL", bad)) =~
+               "TOKEN_FLOW_INTERVAL must be a number of seconds from 1 to 30"
     end
   end
 

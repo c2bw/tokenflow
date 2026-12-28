@@ -11,6 +11,7 @@ services:
       - "${TOKEN_FLOW_ADDRESS:-127.0.0.1}:4100:4100"
     environment:
       TOKEN_FLOW_TOKEN_FILE: /run/secrets/token
+      TOKEN_FLOW_INTERVAL: ${TOKEN_FLOW_INTERVAL:-5}
     secrets:
       - token
     volumes:

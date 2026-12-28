@@ -11,11 +11,15 @@ defmodule TokenFlow.Config do
 
   @min_token 32
 
+  # Beyond the time that `TokenFlow.Store.rates/2` looks back, it would miss calls.
+  @max_interval 30
+
   @type t :: %{
           token_hash: binary(),
           data_dir: Path.t(),
           bind: :inet.ip_address(),
           port: :inet.port_number(),
+          interval: pos_integer(),
           claude_dir: Path.t(),
           codex_dir: Path.t(),
           agy_dir: Path.t()
@@ -26,13 +30,15 @@ defmodule TokenFlow.Config do
   def load(env) do
     with {:ok, token} <- token(env),
          {:ok, bind} <- bind(env),
-         {:ok, port} <- port(env) do
+         {:ok, port} <- port(env),
+         {:ok, interval} <- interval(env) do
       {:ok,
        %{
          token_hash: token_hash(token),
          data_dir: dir(env, "TOKEN_FLOW_DATA_DIR", "./data"),
          bind: bind,
          port: port,
+         interval: interval,
          claude_dir: dir(env, "TOKEN_FLOW_CLAUDE_DIR", "~/.claude/projects"),
          codex_dir: dir(env, "TOKEN_FLOW_CODEX_DIR", "~/.codex/sessions"),
          agy_dir: dir(env, "TOKEN_FLOW_AGY_DIR", "~/.gemini/antigravity-cli/conversations")
@@ -98,6 +104,17 @@ defmodule TokenFlow.Config do
     case Integer.parse(value(env, "TOKEN_FLOW_PORT") || "4100") do
       {port, ""} when port in 1..65_535 -> {:ok, port}
       _ -> {:error, "TOKEN_FLOW_PORT must be a number from 1 to 65535"}
+    end
+  end
+
+  # In seconds.
+  defp interval(env) do
+    case Integer.parse(value(env, "TOKEN_FLOW_INTERVAL") || "5") do
+      {interval, ""} when interval in 1..@max_interval ->
+        {:ok, interval}
+
+      _ ->
+        {:error, "TOKEN_FLOW_INTERVAL must be a number of seconds from 1 to #{@max_interval}"}
     end
   end
 

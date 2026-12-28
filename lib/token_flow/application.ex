@@ -28,7 +28,7 @@ defmodule TokenFlow.Application do
 
     [
       {Store, dir: settings.data_dir},
-      {Collector, readers: readers},
+      {Collector, readers: readers, interval: settings.interval * 1_000},
       {
         Bandit,
         # Bandit's messages about a bad request can quote a header line, and so

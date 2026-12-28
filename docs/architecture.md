@@ -3,7 +3,7 @@
 tokenflow is a self-contained OTP application composed of three supervised components under `TokenFlow.Supervisor` (`:rest_for_one`):
 
 1. **`TokenFlow.Store`** — owns the TempoDB database (`data/db`) and write-ahead journal (`data/journal.json`).
-2. **`TokenFlow.Collector`** — polls each harness reader every 10 seconds in an isolated task and commits batches to the store.
+2. **`TokenFlow.Collector`** — polls each harness reader every 5 seconds (`TOKEN_FLOW_INTERVAL`) in an isolated task and commits batches to the store.
 3. **`Bandit` + `TokenFlow.Router`** — serves the read-only JSON HTTP API.
 
 ## Privacy and security model
@@ -60,7 +60,7 @@ To add support for another harness:
 
 ### Polling and positions
 
-- `TokenFlow.Collector` runs one round every 10 seconds in a separate process so status queries remain responsive during large imports.
+- `TokenFlow.Collector` runs one round every 5 seconds (`TOKEN_FLOW_INTERVAL`) in a separate process so status queries remain responsive during large imports.
 - Incomplete trailing lines in JSONL files are left for the next round.
 - File positions are keyed by `<harness>/<relative-path>` (or `<harness>//<base64>` for non-UTF-8 paths), so moving the mount point or switching between source and Docker preserves progress.
 - Stale positions for deleted files are pruned on startup and once per day once their newest counted call is older than 32 days (provided the harness root still exists and is non-empty).
