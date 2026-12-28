@@ -71,8 +71,29 @@ defmodule TokenFlow.RouterTest do
   defp untouched, do: opts(store: :no_store, collector: :no_collector)
 
   describe "/health" do
-    test "needs no token and asks neither the store nor the collector" do
-      assert {200, %{"status" => "ok"}, _} = request(untouched(), :get, "/health", [])
+    test "needs no token and does not ask the store" do
+      opts = opts(store: :no_store)
+      assert {200, %{"status" => "ok"} = body, _} = request(opts, :get, "/health", [])
+      assert map_size(body) == 1
+    end
+
+    test "is ok during an import and with a reader that fails" do
+      opts = opts(store: :no_store, collector: fake(%{@status | importing?: true}))
+      assert {200, %{"status" => "ok"}, _} = request(opts, :get, "/health", [])
+    end
+
+    test "is failing without a reason when counts cannot be stored" do
+      collector = fake(%{@status | store: {:failing, :enospc}})
+      opts = opts(store: :no_store, collector: collector)
+      assert {503, body, _} = request(opts, :get, "/health", [])
+      assert body == %{"status" => "failing"}
+    end
+
+    test "is failing when the collector is down or too slow" do
+      for collector <- [:no_collector, fake(:never)] do
+        opts = opts(store: :no_store, collector: collector, timeout: 50)
+        assert {503, %{"status" => "failing"}, _} = request(opts, :get, "/health", [])
+      end
     end
 
     test "allows only GET" do
@@ -146,7 +167,8 @@ defmodule TokenFlow.RouterTest do
 
     setup %{tmp_dir: dir} do
       store = start_supervised!({Store, dir: dir, name: :"router_#{System.unique_integer()}"})
-      at = System.system_time(:microsecond) - 1_000_000
+      # In a finished window of the last minute.
+      at = System.system_time(:microsecond) - 20_000_000
 
       call = %Call{
         harness: :claude,

@@ -128,7 +128,7 @@ defmodule TokenFlow.Readers.ClaudeTest do
 
       # A single bad line is skipped once there is a good one.
       File.write!(path, line("msg_3", 12), [:append])
-      assert {:ok, [%Call{id: "msg_3"}], _} = Claude.read(path, position)
+      assert {:ok, [%Call{id: "msg_3"}], _, 1} = Claude.read(path, position)
     end
 
     no_message = ~s({"type":"assistant","timestamp":"2026-12-24T13:32:14Z"}\n)
@@ -160,7 +160,14 @@ defmodule TokenFlow.Readers.ClaudeTest do
       ~s({"type":"assistant","timestamp":"2026-12-24T13:32:14Z","message":"usage"}\n)
     ])
 
-    assert {:ok, [], %{"last_id" => nil, "last_at" => nil}} = Claude.read(path, nil)
+    assert {:ok, [], %{"last_id" => nil, "last_at" => nil}, 10} = Claude.read(path, nil)
+  end
+
+  test "says how many calls it skipped in this read", %{path: path} do
+    unknown = %{"usage" => %{"prompt" => 1, "completion" => 1}}
+    File.write!(path, [line("msg_1", 10), line("msg_2", 11, unknown), line("msg_3", 12, unknown)])
+    assert {:ok, [%Call{id: "msg_1"}], position, 2} = Claude.read(path, nil)
+    assert Claude.read(path, position) == {:ok, [], position}
   end
 
   test "reads a half-written last line the next time", %{path: path} do

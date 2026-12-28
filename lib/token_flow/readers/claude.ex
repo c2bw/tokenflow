@@ -10,7 +10,7 @@ defmodule TokenFlow.Readers.Claude do
   session repeats them in another file, which the store sorts out by their ids.
 
   If a read has lines that should have usage, and none has it as expected, the
-  format is taken to have changed. A single line like that is skipped.
+  format is taken to have changed. A single line like that is skipped and reported.
   """
 
   @behaviour TokenFlow.Reader
@@ -30,7 +30,8 @@ defmodule TokenFlow.Readers.Claude do
       {calls, last_id} = Enum.flat_map_reduce(lines, position["last_id"], &new_message/2)
       {calls, position} = JsonLines.new_calls(calls, position)
 
-      {:ok, calls, Map.merge(position, %{"offset" => offset, "last_id" => last_id})}
+      position = Map.merge(position, %{"offset" => offset, "last_id" => last_id})
+      Shared.read_result(calls, position, Enum.count(lines, &skipped?/1))
     end
   end
 
@@ -39,6 +40,8 @@ defmodule TokenFlow.Readers.Claude do
   defp usage(%{"type" => "assistant", "message" => %{"usage" => usage}}), do: [usage]
   defp usage(%{"type" => "assistant"}), do: [nil]
   defp usage(_line), do: []
+
+  defp skipped?(line), do: usage(line) != [] and parse(line) == :skip
 
   defp new_message(line, last_id) do
     case parse(line) do

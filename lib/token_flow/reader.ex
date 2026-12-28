@@ -14,6 +14,12 @@ defmodule TokenFlow.Reader do
   `c:read/2` may return only part of what is new. A caller repeats it, passing
   the position it got back, until the position stops changing.
 
+  ## Skipped calls
+
+  A line that should be a call, but cannot be understood, is skipped, so that it
+  does not hold up the others. A read that skipped some says how many, as these
+  calls are missing in the counts.
+
   ## Errors
 
   Errors are bare atoms. They never carry file content.
@@ -33,8 +39,11 @@ defmodule TokenFlow.Reader do
 
   @doc """
   Returns the calls in the file at `path` that are new since `position`,
-  together with the position to continue from.
+  together with the position to continue from, and the number of skipped calls if
+  there are any.
   """
   @callback read(path :: Path.t(), position() | nil) ::
-              {:ok, [Call.t()], position()} | {:error, atom()}
+              {:ok, [Call.t()], position()}
+              | {:ok, [Call.t()], position(), skipped :: pos_integer()}
+              | {:error, atom()}
 end

@@ -203,6 +203,9 @@ defmodule TokenFlow.Store do
   Returns the tokens per second of the last minute, where `input` includes what
   was written to a cache.
 
+  The minute is the last six windows that have ended. The one that is still
+  filling would make the rate too low.
+
   Exits if the store takes longer than `timeout`.
   """
   @spec rates(GenServer.server(), timeout()) ::
@@ -581,9 +584,9 @@ defmodule TokenFlow.Store do
   end
 
   defp read_rates(state) do
-    now = seconds(state)
+    to = window(seconds(state))
 
-    with {:ok, rows} <- sums(state, now - 59, now + 1, []) do
+    with {:ok, rows} <- sums(state, to - 60, to, []) do
       found = Map.new(rows, &{&1.tags["harness"], counts(&1)})
 
       {:ok,

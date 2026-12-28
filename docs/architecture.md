@@ -27,7 +27,7 @@ Each harness implements the [`TokenFlow.Reader`](../lib/token_flow/reader.ex) be
   - Adjacent lines repeating the same `message.id` are collapsed to one call.
   - Forked sessions repeat earlier messages in a new file with the same `message.id`; cross-file deduplication in the store prevents double-counting.
   - Synthetic entries (`model: "<synthetic>"`) are ignored.
-  - If a read sees assistant lines (excluding `<synthetic>`) and none contain valid usage fields, the reader reports `{:failing, :unexpected_format}` and does not advance its position.
+  - If a read sees assistant lines (excluding `<synthetic>`) and none contain valid usage fields, the reader reports `{:failing, :unexpected_format}` and does not advance its position. If only some of them are unusable, those are skipped and reported as `{:failing, :skipped_calls}` for an hour.
 
 ### Codex (`TokenFlow.Readers.Codex`)
 
@@ -37,7 +37,7 @@ Each harness implements the [`TokenFlow.Reader`](../lib/token_flow/reader.ex) be
   - **Legacy format:** for files without any `token_usage_record`, deltas between consecutive `event_msg` (`payload.type: "token_count"`) `info.total_token_usage` snapshots are used. Once a file contains a `token_usage_record`, `token_count` lines are ignored to avoid mixing sources.
 - **Details:**
   - Calls from `token_usage_record` use `response_id` as their call ID; legacy `token_count` calls have no ID and are tracked by file position.
-  - Format drift on expected record/token_count lines reports `{:failing, :unexpected_format}`.
+  - Format drift on expected record/token_count lines reports `{:failing, :unexpected_format}`, or `{:failing, :skipped_calls}` for an hour if only some lines are unusable.
 
 ### AGY (`TokenFlow.Readers.Agy`)
 

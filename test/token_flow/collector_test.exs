@@ -92,9 +92,9 @@ defmodule TokenFlow.CollectorTest do
     end
   end
 
-  defp collector(store, readers, interval \\ 10) do
+  defp collector(store, readers, interval \\ 10, more \\ []) do
     name = :"collector#{System.unique_integer([:positive])}"
-    opts = [store: store, readers: readers, interval: interval, name: name]
+    opts = [store: store, readers: readers, interval: interval, name: name] ++ more
     start_supervised!({Collector, opts}, id: name)
   end
 
@@ -343,6 +343,56 @@ defmodule TokenFlow.CollectorTest do
         end)
 
       assert log =~ "claude is ok again"
+    end
+
+    # A `read` whose file has a call and these skipped ones, all in one read.
+    defp skipping(skipped) do
+      fn
+        _path, nil -> {:ok, [@call], %{"n" => 1}, skipped}
+        _path, position -> {:ok, [], position}
+      end
+    end
+
+    test "skipped calls are reported for a while, and the others are counted", context do
+      files = telling([Path.join([context.tmp_dir, "claude", "a"])])
+      claude = reader(context, :claude, files: files, read: skipping(3))
+      codex = reader(context, :codex)
+      failing = %{claude: {:failing, :skipped_calls}, codex: :ok}
+
+      log =
+        capture_log(fn ->
+          collector = collector(store(), [claude, codex], 10, report_skipped: 400)
+          assert_receive {:commit, [@call], _}
+          eventually(fn -> readers(collector) == failing end)
+          # Later rounds skip nothing.
+          rounds(3)
+          assert readers(collector) == failing
+          eventually(fn -> readers(collector) == %{claude: :ok, codex: :ok} end)
+        end)
+
+      assert log =~ "claude is failing: skipped_calls, 3 calls"
+      assert log =~ "claude is ok again"
+      assert length(String.split(log, "skipped_calls")) == 2
+    end
+
+    test "a file error is named before skipped calls", context do
+      root = Path.join(context.tmp_dir, "claude")
+      files = fn -> [Path.join(root, "a"), Path.join(root, "b")] end
+
+      read = fn path, position ->
+        if Path.basename(path) == "b", do: {:error, :eio}, else: skipping(1).(path, position)
+      end
+
+      collector = collector(store(), [reader(context, :claude, files: files, read: read)])
+      eventually(fn -> readers(collector) == %{claude: {:failing, :eio}} end)
+    end
+
+    test "skipped calls are reported also if their commit fails on the way", context do
+      calls = List.duplicate(@call, 5_000)
+      read = fn _, nil -> {:ok, calls, %{"n" => 1}, 1} end
+      store = store(fn -> {:error, :enospc} end)
+      collector = collector(store, [reader(context, :claude, read: read)], 60_000)
+      eventually(fn -> readers(collector) == %{claude: {:failing, :skipped_calls}} end)
     end
 
     for {how, fail, reason} <- [

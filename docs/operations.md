@@ -33,6 +33,12 @@ If `docker compose ps` shows the container restarting repeatedly, inspect `docke
 > [!IMPORTANT]
 > `data/journal.json` and `data/db` belong together. Never delete or restore only one of them.
 
+## Troubleshooting a running service
+
+`docker compose ps` shows the container as `unhealthy` when new counts cannot be stored, for example because the disk is full. The reason is in `docker compose logs token_flow` and in `store` of [`/v1/now`](api.md#get-v1now). Docker does not restart an unhealthy container by itself, and that is not needed: counting goes on once the cause is gone.
+
+If a reader reports `skipped_calls`, the harness has probably changed its file format. The skipped calls stay missing, so update tokenflow.
+
 ## Backup and restore
 
 Always stop the service before copying `data/` so `journal.json` and `db/` are captured consistently.

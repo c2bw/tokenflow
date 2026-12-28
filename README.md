@@ -185,8 +185,8 @@ Empty values count as unset. tokenflow refuses to start if a setting is invalid.
 
 All replies are JSON. Every `/v1` route requires `Authorization: Bearer <token>`.
 
-- `GET /health` — liveness check (`{"status":"ok"}`), no auth required
-- `GET /v1/now` — current per-harness token rates (last 60 seconds), reader/store health, and `importing` flag
+- `GET /health` — `{"status":"ok"}`, or `503` when new counts cannot be stored; no auth required
+- `GET /v1/now` — current per-harness token rates (last minute), reader/store health, and `importing` flag
 - `GET /v1/usage?range=<range>` — per-harness totals and time-series bars for `5m`, `30m`, `1h`, `6h`, `24h`, `7d`, `30d`, or `1y`
 
 See [docs/api.md](docs/api.md) for full schemas, examples, status codes, and error responses.

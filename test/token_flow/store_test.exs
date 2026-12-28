@@ -872,15 +872,17 @@ defmodule TokenFlow.StoreTest do
   end
 
   describe "rates" do
-    test "are the last 60 seconds divided by 60", context do
+    test "are the last six finished windows divided by 60", context do
       store = start!(context)
       window = @now - 6
 
       calls = [
-        call(window, input: 60, cache_write: 30, cache_read: 999, output: 6),
-        call(window - 50, input: 30, output: 6),
-        call(window - 60, input: 6000, output: 6000),
-        call(window, harness: :codex, input: 6)
+        # Of the window that is still filling.
+        call(window, input: 6000, output: 6000),
+        call(window - 1, input: 60, cache_write: 30, cache_read: 999, output: 6),
+        call(window - 60, input: 30, output: 6),
+        call(window - 61, input: 6000, output: 6000),
+        call(window - 10, harness: :codex, input: 6)
       ]
 
       :ok = Store.commit(calls, %{}, store)
@@ -895,6 +897,17 @@ defmodule TokenFlow.StoreTest do
 
       set_clock(context, @now + 120)
       assert {:ok, %{"claude" => %{input: +0.0, output: +0.0}}} = Store.rates(store)
+    end
+
+    test "of a steady flow are the same at every second", context do
+      store = start!(context)
+      :ok = Store.commit(for(s <- 1..100, do: call(@now - s, output: 50)), %{}, store)
+
+      for second <- 0..9 do
+        set_clock(context, @now + second)
+        :ok = Store.commit([call(@now + second, output: 50)], %{}, store)
+        assert {:ok, %{"claude" => %{output: 50.0}}} = Store.rates(store)
+      end
     end
 
     test "are zero without any calls", context do

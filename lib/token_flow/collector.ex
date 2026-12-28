@@ -23,6 +23,10 @@ defmodule TokenFlow.Collector do
   That it succeeds shows only that the store answers and has nothing pending,
   not that its disk works: with nothing pending, it writes nothing.
 
+  A call that a reader had to skip is missing in the counts for good. So its
+  harness counts as failing for an hour after the last one, with the reason
+  `:skipped_calls`, although later rounds read it without trouble.
+
   Exceptions, exit reasons and error terms can hold file content, so none of
   them is logged. The log gets names of harnesses, modules, atoms and numbers, and
   of AGY also a file name, which is only an id. Paths of the others hold the names
@@ -33,6 +37,8 @@ defmodule TokenFlow.Collector do
     * `:store` - the store, `TokenFlow.Store` by default.
     * `:readers` - a list of `{harness, module, root}`, required.
     * `:interval` - the milliseconds between rounds, 10,000 by default.
+    * `:report_skipped` - the milliseconds for which skipped calls are reported,
+      an hour by default.
     * `:name` - a name to register, `TokenFlow.Collector` by default.
   """
 
@@ -51,7 +57,8 @@ defmodule TokenFlow.Collector do
 
   # How reading a harness went: `detail` and `first` are the name of an exception
   # and the path of the first file that failed, and `failed` is their number.
-  @good %{status: :ok, detail: nil, failed: 0, first: nil}
+  # `skipped` is the number of calls that could not be understood.
+  @good %{status: :ok, detail: nil, failed: 0, first: nil, skipped: 0}
 
   @day 86_400
 
@@ -69,7 +76,13 @@ defmodule TokenFlow.Collector do
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts) do
     opts =
-      Keyword.validate!(opts, [:readers, store: Store, interval: 10_000, name: __MODULE__])
+      Keyword.validate!(opts, [
+        :readers,
+        store: Store,
+        interval: 10_000,
+        report_skipped: 3_600_000,
+        name: __MODULE__
+      ])
 
     {name, opts} = Keyword.pop!(opts, :name)
     GenServer.start_link(__MODULE__, opts, name: name)
@@ -80,7 +93,8 @@ defmodule TokenFlow.Collector do
 
   Of a harness, `:not_found` means that its folder does not exist.
   `{:failing, reason}` means that not all of it could be read in the last round,
-  where `:crashed` stands for a fault of the reader.
+  where `:crashed` stands for a fault of the reader, or that calls were skipped
+  within the last hour, with `:skipped_calls`.
 
   The store is failing if the last round could not hand over everything, with
   `:enospc` for a full disk, and `:crashed` if the store did not answer or the
@@ -110,7 +124,10 @@ defmodule TokenFlow.Collector do
       store: opts[:store],
       readers: readers,
       interval: opts[:interval],
+      report_skipped: opts[:report_skipped],
       statuses: statuses,
+      # When a harness last had skipped calls.
+      skipped_at: %{},
       # How the last round went for the store.
       store_status: :ok,
       # No round has ended yet.
@@ -154,6 +171,8 @@ defmodule TokenFlow.Collector do
   end
 
   def handle_info({:harness, pid, harness, result}, %{round: {pid, _, _}} = state) do
+    state = if result.skipped > 0, do: put_in(state.skipped_at[harness], now()), else: state
+    result = with_skipped(result, state.skipped_at[harness], state.report_skipped)
     if result.status != state.statuses[harness], do: log_change(harness, result)
     {:noreply, put_in(state.statuses[harness], result.status)}
   end
@@ -205,11 +224,23 @@ defmodule TokenFlow.Collector do
 
   defp now, do: System.monotonic_time(:millisecond)
 
+  # Any other trouble is named first.
+  defp with_skipped(%{status: :ok} = result, at, report) when is_integer(at) do
+    if now() - at < report, do: %{result | status: {:failing, :skipped_calls}}, else: result
+  end
+
+  defp with_skipped(result, _at, _report), do: result
+
   defp log_change(harness, %{status: :ok}),
     do: Logger.info("Collector: #{harness} is ok again")
 
   defp log_change(harness, %{status: :not_found}),
     do: Logger.info("Collector: the folder of #{harness} is not found")
+
+  defp log_change(harness, %{status: {:failing, :skipped_calls}, skipped: skipped}) do
+    calls = if skipped == 1, do: "1 call", else: "#{skipped} calls"
+    Logger.warning("Collector: #{harness} is failing: skipped_calls, #{calls}")
+  end
 
   defp log_change(harness, %{status: {:failing, reason}} = result) do
     detail = if result.detail, do: " (#{result.detail})", else: ""
@@ -282,10 +313,12 @@ defmodule TokenFlow.Collector do
             error -> {:halt, error}
           end
 
-        # A commit on the way failed. Not all was read, so only a failure that
-        # was found says something about the harness.
+        # A commit on the way failed. Not all was read, so only a failure or a
+        # skipped call that was found says something about the harness.
         {:error, reason, result} ->
-          if result.status != :ok, do: tell(round, {:harness, self(), harness, result})
+          if result.status != :ok or result.skipped > 0,
+            do: tell(round, {:harness, self(), harness, result})
+
           {:halt, {:error, reason}}
       end
     end)
@@ -310,7 +343,10 @@ defmodule TokenFlow.Collector do
         Enum.reduce_while(paths, start, fn path, {:ok, _, batch, result} ->
           key = key(reader, path)
 
-          case read_file(store, module, {path, key}, positions[key], batch) do
+          {read, skipped} = read_file(store, module, {path, key}, positions[key], batch, 0)
+          result = %{result | skipped: result.skipped + skipped}
+
+          case read do
             {:ok, batch} ->
               {:cont, {:ok, paths, batch, result}}
 
@@ -354,21 +390,31 @@ defmodule TokenFlow.Collector do
 
   defp prefix(harness), do: "#{harness}/"
 
-  # Reads on until the position stops changing.
-  defp read_file(store, module, {path, key} = file, position, batch) do
+  # Reads on until the position stops changing. Returns the outcome and the number
+  # of skipped calls.
+  defp read_file(store, module, {path, key} = file, position, batch, skipped) do
     result =
       safely(fn ->
         case module.read(path, position) do
-          {:ok, calls, next} when is_list(calls) and is_map(next) -> {:ok, calls, next}
-          {:error, reason} when is_atom(reason) -> {:error, reason}
+          {:ok, calls, next} when is_list(calls) and is_map(next) ->
+            {:ok, calls, next, 0}
+
+          {:ok, calls, next, skipped}
+          when is_list(calls) and is_map(next) and is_integer(skipped) and skipped > 0 ->
+            {:ok, calls, next, skipped}
+
+          {:error, reason} when is_atom(reason) ->
+            {:error, reason}
         end
       end)
 
     case result do
-      {:ok, {:ok, _, ^position}} ->
-        {:ok, batch}
+      {:ok, {:ok, _, ^position, _}} ->
+        {{:ok, batch}, skipped}
 
-      {:ok, {:ok, calls, next}} ->
+      {:ok, {:ok, calls, next, more}} ->
+        skipped = skipped + more
+
         batch = %{
           calls: [calls | batch.calls],
           positions: Map.put(batch.positions, key, next),
@@ -376,21 +422,23 @@ defmodule TokenFlow.Collector do
         }
 
         if batch.count < @commit_calls do
-          read_file(store, module, file, next, batch)
+          read_file(store, module, file, next, batch, skipped)
         else
-          with :ok <- commit(store, batch),
-               do: read_file(store, module, file, next, @no_calls)
+          case commit(store, batch) do
+            :ok -> read_file(store, module, file, next, @no_calls, skipped)
+            error -> {error, skipped}
+          end
         end
 
       # The file changed or went away while it was read: the next round.
       {:ok, {:error, reason}} when reason in [:changed, :enoent] ->
-        {:ok, batch}
+        {{:ok, batch}, skipped}
 
       {:ok, {:error, reason}} ->
-        {:failed, batch, reason, nil}
+        {{:failed, batch, reason, nil}, skipped}
 
       {:crashed, what} ->
-        {:failed, batch, :crashed, what}
+        {{:failed, batch, :crashed, what}, skipped}
     end
   end
 

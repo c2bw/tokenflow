@@ -50,6 +50,13 @@ defmodule TokenFlow.Readers.Shared do
       else: :ok
   end
 
+  @doc "The result of a read that skipped this many calls, see `TokenFlow.Reader`."
+  @spec read_result([TokenFlow.Call.t()], TokenFlow.Reader.position(), non_neg_integer()) ::
+          {:ok, [TokenFlow.Call.t()], TokenFlow.Reader.position()}
+          | {:ok, [TokenFlow.Call.t()], TokenFlow.Reader.position(), pos_integer()}
+  def read_result(calls, position, 0), do: {:ok, calls, position}
+  def read_result(calls, position, skipped), do: {:ok, calls, position, skipped}
+
   @doc "Whether this is a usage object with both `input_tokens` and `output_tokens`."
   @spec usage?(term()) :: boolean()
   def usage?(%{"input_tokens" => input, "output_tokens" => output}),

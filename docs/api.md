@@ -20,7 +20,7 @@ Authorization: Bearer <token>
 
 ### `GET /health`
 
-Returns service liveness without querying the store or collector, so it responds immediately even during a long initial import.
+Says whether the service runs and can store new counts. It responds immediately even during a long initial import, and a failing harness reader does not affect it.
 
 **Response (`200 OK`)**
 
@@ -30,12 +30,21 @@ Returns service liveness without querying the store or collector, so it responds
 }
 ```
 
+**Response (`503 Service Unavailable`)** — new counts could not be stored in the last round, for example because the disk is full. `store` in `/v1/now` has the reason:
+
+```json
+{
+  "status": "failing"
+}
+```
+
 ### `GET /v1/now`
 
-Returns current token rates (tokens per second over the last 60 seconds) per harness, along with reader, store, and import status.
+Returns current token rates (tokens per second over the last minute) per harness, along with reader, store, and import status.
 
 - `rates.<harness>.input` includes both plain input and cache writes (`input + cache_write`).
 - `rates.<harness>.output` includes output and reasoning tokens.
+- The minute is made of the last six finished 10-second windows, so a call shows up once its window has ended.
 - Harnesses only record counts when a call finishes, so a 60-second window smooths out bursts between calls.
 
 **Response (`200 OK`)**
@@ -136,10 +145,11 @@ Windows are aligned to UTC. The newest bar may still be filling.
 
 Each harness (`claude`, `codex`, `agy`) reports one of:
 
-- `{"state": "ok"}` — the folder exists and was read cleanly in the last round.
+- `{"state": "ok"}` — the folder exists and was read cleanly in the last round, with no calls skipped within the last hour.
 - `{"state": "not_found"}` — the configured folder does not exist.
-- `{"state": "failing", "reason": "<reason>"}` — one or more files could not be read in the last round. Common reasons include:
+- `{"state": "failing", "reason": "<reason>"}` — one or more files could not be read in the last round, or calls were skipped. Common reasons include:
   - `unexpected_format` — the harness wrote data in a structure this version of tokenflow does not recognize.
+  - `skipped_calls` — some calls could not be understood and are missing in the counts, while others in the same read were fine. Reported for an hour after the last one.
   - `eacces` — permission denied reading the folder or a file.
   - `crashed` — an unexpected fault in the reader process.
 

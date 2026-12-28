@@ -181,7 +181,7 @@ defmodule TokenFlow.Readers.CodexTest do
       token_count(14, usage(30, 0, 3))
     ])
 
-    assert {:ok, calls, _} = Codex.read(path, nil)
+    assert {:ok, calls, _, 7} = Codex.read(path, nil)
     assert counts(calls) == [{10, 0, 0, 1}, {20, 0, 0, 2}]
   end
 
@@ -190,10 +190,11 @@ defmodule TokenFlow.Readers.CodexTest do
       record("resp_bad", 10, %{"output_tokens" => -1}),
       record(7, 11, usage(1, 0, 1)),
       record("resp_3", 13, nil),
-      record("resp_4", "xx", usage(1, 0, 1))
+      record("resp_4", "xx", usage(1, 0, 1)),
+      for(payload <- [nil, "text", [], 1], do: line("token_usage_record", 14, payload))
     ])
 
-    assert {:ok, [], %{"last_at" => nil}} = Codex.read(path, nil)
+    assert {:ok, [], %{"last_at" => nil}, 8} = Codex.read(path, nil)
   end
 
   test "counts a record without a model, using the latest turn_context", %{path: path} do
@@ -238,7 +239,7 @@ defmodule TokenFlow.Readers.CodexTest do
   test "a skipped record still switches token_count off", %{path: path} do
     # Without a usable time.
     File.write!(path, record("resp_1", "xx", usage(1, 0, 1)))
-    assert {:ok, [], position} = Codex.read(path, nil)
+    assert {:ok, [], position, 1} = Codex.read(path, nil)
 
     File.write!(path, token_count(11, usage(10, 0, 1)), [:append])
     assert {:ok, [], _} = Codex.read(path, position)
@@ -263,7 +264,7 @@ defmodule TokenFlow.Readers.CodexTest do
       assert Codex.read(path, nil) == {:error, :unexpected_format}
 
       File.write!(path, record("resp_2", 12, usage(1, 0, 1)), [:append])
-      assert {:ok, [%Call{id: "resp_2"}], _} = Codex.read(path, nil)
+      assert {:ok, [%Call{id: "resp_2"}], _, 1} = Codex.read(path, nil)
     end
   end
 
@@ -299,7 +300,7 @@ defmodule TokenFlow.Readers.CodexTest do
       token_count(14, usage(130, 0, 12))
     ])
 
-    assert {:ok, calls, _} = Codex.read(path, nil)
+    assert {:ok, calls, _, 3} = Codex.read(path, nil)
     assert counts(calls) == [{100, 0, 0, 10}, {30, 0, 0, 2}]
   end
 

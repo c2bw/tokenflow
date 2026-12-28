@@ -2,9 +2,9 @@ defmodule TokenFlow.Router do
   @moduledoc """
   Answers the HTTP requests, all with JSON.
 
-  `/health` says that the service runs, without asking the store or the
-  collector, so that it answers during a long import. Everything under `/v1`
-  needs the token.
+  `/health` says whether the service runs and can store counts. It asks only the
+  collector, which also answers during a long import, and says nothing about the
+  reason. Everything under `/v1` needs the token.
 
   Replies and the log get nothing internal: a failure may hold file content or
   the request with its token.
@@ -57,7 +57,7 @@ defmodule TokenFlow.Router do
 
   defp encode({status, headers, body}), do: {status, headers, Jason.encode_to_iodata!(body)}
 
-  defp route(conn, ["health"], _opts), do: get(conn, fn -> ok(%{status: "ok"}) end)
+  defp route(conn, ["health"], opts), do: get(conn, fn -> health(opts) end)
 
   # The token comes first, so that without it nothing is learnt.
   defp route(conn, ["v1" | path], opts) do
@@ -76,6 +76,16 @@ defmodule TokenFlow.Router do
 
   defp get(_conn, _reply),
     do: {405, [{"allow", "GET"}], %{error: "method_not_allowed"}}
+
+  defp health(opts) do
+    # Less than the 5 seconds that the health check of the container waits.
+    timeout = min(opts.timeout, 3_000)
+
+    case ask(fn -> Collector.status(opts.collector, timeout) end) do
+      %{store: :ok} -> ok(%{status: "ok"})
+      _ -> {503, [], %{status: "failing"}}
+    end
+  end
 
   defp now(opts) do
     deadline = deadline(opts)

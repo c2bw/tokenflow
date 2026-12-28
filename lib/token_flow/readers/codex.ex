@@ -15,7 +15,7 @@ defmodule TokenFlow.Readers.Codex do
 
   If a read has records, or `token_count` lines that are in use, and none of them
   has usage as expected, the format is taken to have changed. A single line like
-  that is skipped. A new name for the records themselves is not noticed.
+  that is skipped and reported. A new name for the records themselves is not noticed.
 
   The position carries what a later read needs for this: the last response id,
   whether a record was seen, the running totals and the model. When the file
@@ -51,16 +51,34 @@ defmodule TokenFlow.Readers.Codex do
 
       with :ok <- check_format(lines, state) do
         {calls, position} = JsonLines.new_calls(calls, position)
-        {:ok, calls, position |> Map.merge(state) |> Map.put("offset", offset)}
+        position = position |> Map.merge(state) |> Map.put("offset", offset)
+        Shared.read_result(calls, position, skipped(lines, state))
       end
     end
   end
 
   # The running totals are in use as long as no record was seen, also in this read.
-  defp check_format(lines, %{"records" => records?}) do
-    usages = if records?, do: &record_usage/1, else: &total_usage/1
-    lines |> Enum.flat_map(usages) |> Shared.check_usages()
+  defp check_format(lines, state),
+    do: lines |> Enum.flat_map(&usage(&1, state)) |> Shared.check_usages()
+
+  # How many lines in use are no call because of what is in them. A record that
+  # repeats the one before is none of these.
+  defp skipped(lines, state) do
+    Enum.count(lines, fn line ->
+      case usage(line, state) do
+        [] -> false
+        [usage] -> not id?(line) or time(line) == :error or counts(usage) == :error
+      end
+    end)
   end
+
+  defp id?(%{"type" => "token_usage_record", "payload" => %{"response_id" => id}}),
+    do: is_nil(id) or is_binary(id)
+
+  defp id?(_line), do: true
+
+  defp usage(line, %{"records" => true}), do: record_usage(line)
+  defp usage(line, _state), do: total_usage(line)
 
   # The usage of a line that should have one, whatever is in its place.
   defp record_usage(%{"type" => "token_usage_record", "payload" => %{"usage" => usage}}),
