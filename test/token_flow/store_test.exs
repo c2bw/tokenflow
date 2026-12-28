@@ -824,6 +824,16 @@ defmodule TokenFlow.StoreTest do
           at = Enum.find(usage.bars, &(second in &1.start..(&1.start + length - 1)))
           assert %{input: 10, cache_write: 1, cache_read: 2, output: 3} = at.harnesses["claude"]
 
+          # The models of a bar add up to its harnesses.
+          assert at.models["codex"] == []
+
+          assert Enum.find(at.models["claude"], &(&1.cache_read == 2)) ==
+                   Map.put(at.harnesses["claude"], :model, "model-a")
+
+          for bar <- usage.bars, {harness, counts} <- bar.harnesses, {field, sum} <- counts do
+            assert sum == bar.models[harness] |> Enum.map(& &1[field]) |> Enum.sum()
+          end
+
           assert %{"claude" => %{input: 100}, "agy" => %{input: 1000}} =
                    List.last(usage.bars).harnesses
 
@@ -869,6 +879,12 @@ defmodule TokenFlow.StoreTest do
           assert sum == models[harness] |> Enum.map(& &1[field]) |> Enum.sum()
         end
       end
+
+      # Each bar has its own, in its own order.
+      bars = Enum.reject(usage(store, "30m").bars, &(&1.models["claude"] == []))
+
+      assert [["model-b"], ["model-c", "model-d", "unknown", "model-a", "model-b"]] =
+               for(bar <- bars, do: Enum.map(bar.models["claude"], & &1.model))
 
       # Only those of the range.
       assert Enum.find(usage(store, "5m").models["claude"], &(&1.model == "model-b")) ==

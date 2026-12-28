@@ -134,8 +134,8 @@ defmodule TokenFlow.Store do
   @typedoc """
   Times are in Unix seconds and `bar` is the length of a bar in seconds. `to` is
   the end of the newest bar, which is still filling. `models` has the models of
-  each harness that were used in the range, the one with the most new input and
-  output first.
+  each harness that were used in the range or in the bar, the one with the most
+  new input and output first.
   """
   @type usage :: %{
           range: String.t(),
@@ -144,7 +144,13 @@ defmodule TokenFlow.Store do
           bar: pos_integer(),
           totals: by_harness(counts()),
           models: by_harness([model_counts()]),
-          bars: [%{start: integer(), harnesses: by_harness(counts())}]
+          bars: [
+            %{
+              start: integer(),
+              harnesses: by_harness(counts()),
+              models: by_harness([model_counts()])
+            }
+          ]
         }
 
   @spec start_link(keyword()) :: GenServer.on_start()
@@ -582,10 +588,17 @@ defmodule TokenFlow.Store do
     with {:ok, rows} <- sums(state, from, to, by) do
       found = add_up(rows, &{DateTime.to_unix(&1.timestamp), &1.tags["harness"]})
       by_model = add_up(rows, &{&1.tags["harness"], &1.tags["model"]})
+      in_bars = Enum.group_by(rows, &DateTime.to_unix(&1.timestamp))
 
       bars =
         for start <- from..newest//bar do
-          %{start: start, harnesses: Map.new(@harnesses, &{&1, found[{start, &1}] || @zero})}
+          rows = Map.get(in_bars, start, [])
+
+          %{
+            start: start,
+            harnesses: Map.new(@harnesses, &{&1, found[{start, &1}] || @zero}),
+            models: models(add_up(rows, &{&1.tags["harness"], &1.tags["model"]}))
+          }
         end
 
       totals =
@@ -600,7 +613,7 @@ defmodule TokenFlow.Store do
          to: to,
          bar: bar,
          totals: totals,
-         models: Map.new(@harnesses, &{&1, models(by_model, &1)}),
+         models: models(by_model),
          bars: bars
        }}
     end
@@ -612,6 +625,8 @@ defmodule TokenFlow.Store do
       Map.update(sums, key.(row), counts, &add(&1, counts))
     end)
   end
+
+  defp models(by_model), do: Map.new(@harnesses, &{&1, models(by_model, &1)})
 
   defp models(by_model, harness) do
     models =

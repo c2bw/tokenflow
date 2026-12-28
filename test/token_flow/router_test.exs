@@ -216,10 +216,11 @@ defmodule TokenFlow.RouterTest do
                %{"claude" => [Map.put(counts, "model", "model-a")], "codex" => [], "agy" => []}
 
       assert Enum.map(bars, & &1["start"]) == Enum.to_list(from..(to - 120)//120)
-      assert Enum.all?(bars, &(Map.keys(&1) == ["harnesses", "start"]))
+      assert Enum.all?(bars, &(Map.keys(&1) == ["harnesses", "models", "start"]))
 
       used = Enum.reject(bars, &(&1["harnesses"]["claude"] == @zero))
-      assert [%{"harnesses" => %{"claude" => ^counts, "codex" => @zero}}] = used
+      assert [%{"harnesses" => %{"claude" => ^counts, "codex" => @zero}} = bar] = used
+      assert bar["models"] == body["models"]
     end
 
     test "both say when the store is failing and when an import runs", %{opts: opts} do
