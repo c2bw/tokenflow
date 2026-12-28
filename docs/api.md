@@ -139,7 +139,7 @@ Each harness (`claude`, `codex`, `agy`) reports one of:
 - `{"state": "ok"}` — the folder exists and was read cleanly in the last round.
 - `{"state": "not_found"}` — the configured folder does not exist.
 - `{"state": "failing", "reason": "<reason>"}` — one or more files could not be read in the last round. Common reasons include:
-  - `unexpected_format` — the harness wrote data in a structure this version of `token_flow` does not recognize.
+  - `unexpected_format` — the harness wrote data in a structure this version of tokenflow does not recognize.
   - `eacces` — permission denied reading the folder or a file.
   - `crashed` — an unexpected fault in the reader process.
 

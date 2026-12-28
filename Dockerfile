@@ -65,7 +65,7 @@ RUN chmod -R a+rX,go-w /app
 
 ARG TOKEN_FLOW_VERSION=0.1.0
 ARG TOKEN_FLOW_REVISION
-LABEL org.opencontainers.image.source="https://github.com/c2bw/token_flow" \
+LABEL org.opencontainers.image.source="https://github.com/c2bw/tokenflow" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="${TOKEN_FLOW_VERSION}" \
       org.opencontainers.image.revision="${TOKEN_FLOW_REVISION}"

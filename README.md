@@ -1,6 +1,6 @@
-# token_flow
+# tokenflow
 
-`token_flow` is a small, self-hosted Elixir service (one per Linux host) that reads the token counts written to disk by local coding agents (**Claude Code**, **Codex**, and **AGY**), stores them in [TempoDB](https://hex.pm/packages/tempo_db), and exposes live rates and historical usage over a JSON HTTP API.
+tokenflow is a small, self-hosted Elixir service (one per Linux host) that reads the token counts written to disk by local coding agents (**Claude Code**, **Codex**, and **AGY**), stores them in [TempoDB](https://hex.pm/packages/tempo_db), and exposes live rates and historical usage over a JSON HTTP API.
 
 It reads **only** token counts, model names, harness names, timestamps, and call IDs (stored as one-way hashes for deduplication). Conversation prompts and replies are never stored, logged, or served, and harness folders are mounted read-only.
 
@@ -35,7 +35,7 @@ Save the following as `compose.yml` (or use the [`compose.yml`](compose.yml) inc
 services:
   token_flow:
     # Tracks main; pin a release version with e.g. :0.1.0
-    image: ghcr.io/c2bw/token_flow:main
+    image: ghcr.io/c2bw/tokenflow:main
     restart: unless-stopped
     # Run as your UID/GID so the container can read your harness session folders.
     user: "${TOKEN_FLOW_UID:?Set TOKEN_FLOW_UID in .env}:${TOKEN_FLOW_GID:?Set TOKEN_FLOW_GID in .env}"
@@ -113,12 +113,12 @@ If you build locally from a git checkout:
 docker compose up -d --build
 ```
 
-## Reaching `token_flow` from another host
+## Reaching tokenflow from another host
 
 By default, port `4100` is bound to `127.0.0.1` only.
 
 > [!WARNING]
-> `token_flow` serves plain HTTP. Without HTTPS, your bearer token and usage data travel unencrypted. Prefer keeping it on `127.0.0.1` behind a TLS-terminating reverse proxy.
+> tokenflow serves plain HTTP. Without HTTPS, your bearer token and usage data travel unencrypted. Prefer keeping it on `127.0.0.1` behind a TLS-terminating reverse proxy.
 
 Example with [Caddy](https://caddyserver.com) on the same host:
 
@@ -150,14 +150,14 @@ Each finished model call records four separate counts:
 New input is `input + cache_write` (reported as `input` in `/v1/now` rates). Cache reads are kept separate.
 
 - Harness folders are polled every 10 seconds; harnesses record counts when a call finishes.
-- **AGY lag:** AGY writes to SQLite in WAL mode and `token_flow` opens it read-only without touching WAL files, so AGY counts typically appear ~30 seconds after a pause (or later during long unbroken runs). Calls are still stored at their actual finish time.
+- **AGY lag:** AGY writes to SQLite in WAL mode and tokenflow opens it read-only without touching WAL files, so AGY counts typically appear ~30 seconds after a pause (or later during long unbroken runs). Calls are still stored at their actual finish time.
 - **Retention:** First start imports the last 30 days from disk while the API stays responsive (`importing: true` until done). 10-second detail is kept for 30 days and hourly totals for 1 year.
 
 ## Configuration
 
 ### Application environment variables
 
-Empty values count as unset. `token_flow` refuses to start if a setting is invalid.
+Empty values count as unset. tokenflow refuses to start if a setting is invalid.
 
 | Variable | Default | Meaning |
 |---|---|---|

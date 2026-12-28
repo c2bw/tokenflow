@@ -1,7 +1,7 @@
 # See README.md for the quick start.
 services:
   token_flow:
-    image: ghcr.io/c2bw/token_flow:main
+    image: ghcr.io/c2bw/tokenflow:main
     # Used when the image cannot be pulled.
     build: .
     restart: unless-stopped

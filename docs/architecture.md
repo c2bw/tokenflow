@@ -1,6 +1,6 @@
 # Architecture
 
-`token_flow` is a self-contained OTP application composed of three supervised components under `TokenFlow.Supervisor` (`:rest_for_one`):
+tokenflow is a self-contained OTP application composed of three supervised components under `TokenFlow.Supervisor` (`:rest_for_one`):
 
 1. **`TokenFlow.Store`** — owns the TempoDB database (`data/db`) and write-ahead journal (`data/journal.json`).
 2. **`TokenFlow.Collector`** — polls each harness reader every 10 seconds in an isolated task and commits batches to the store.
@@ -8,7 +8,7 @@
 
 ## Privacy and security model
 
-Harness files contain full prompts, code, and responses. `token_flow` is built to ensure conversation content never leaves the reader boundary:
+Harness files contain full prompts, code, and responses. tokenflow is built to ensure conversation content never leaves the reader boundary:
 
 - **Minimal extraction:** readers only emit `%TokenFlow.Call{}` structs containing harness name, model name, finish timestamp, the four token counts, and an optional call ID.
 - **One-way ID hashing:** call IDs are never logged or returned by the API. The store hashes `(harness, id)` into a 63-bit integer to deduplicate calls across files; only per-file read positions retain the latest ID of a file.

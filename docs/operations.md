@@ -18,7 +18,7 @@ Docker bind mounts track the directory inode that existed when the container sta
 
 ## Troubleshooting startup failures
 
-If `docker compose ps` shows the container restarting repeatedly, inspect `docker compose logs token_flow`. `token_flow` refuses to start rather than double-count calls or silently continue with partial history.
+If `docker compose ps` shows the container restarting repeatedly, inspect `docker compose logs token_flow`. tokenflow refuses to start rather than double-count calls or silently continue with partial history.
 
 | Log message | Meaning | Recovery |
 |---|---|---|
@@ -67,7 +67,7 @@ mkdir -m 700 data
 docker compose up -d
 ```
 
-`token_flow` will re-import the last 30 days from the harness files on disk. **Hourly totals older than 30 days are lost.**
+tokenflow will re-import the last 30 days from the harness files on disk. **Hourly totals older than 30 days are lost.**
 
 ## System clock jumps
 
@@ -89,8 +89,8 @@ If drops continue after fixing the host clock, restart the service first (`docke
 
 [`.github/workflows/release-container.yml`](../.github/workflows/release-container.yml) builds, verifies, and publishes multi-arch (`linux/amd64`, `linux/arm64`) images to GHCR after the full CI suite passes:
 
-- **Push to `main` (or manual dispatch on `main`):** publishes `ghcr.io/<owner>/token_flow:sha-<commit>` and updates `ghcr.io/<owner>/token_flow:main`.
-- **Push of a version tag `v<version>` (for example `v0.1.0` matching `version` in [`mix.exs`](../mix.exs)):** publishes `ghcr.io/<owner>/token_flow:sha-<commit>` and `ghcr.io/<owner>/token_flow:<version>`, and updates `ghcr.io/<owner>/token_flow:main` when it is the highest semantic version.
+- **Push to `main` (or manual dispatch on `main`):** publishes `ghcr.io/c2bw/tokenflow:sha-<commit>` and updates `ghcr.io/c2bw/tokenflow:main`.
+- **Push of a version tag `v<version>` (for example `v0.1.0` matching `version` in [`mix.exs`](../mix.exs)):** publishes `ghcr.io/c2bw/tokenflow:sha-<commit>` and `ghcr.io/c2bw/tokenflow:<version>`, and updates `ghcr.io/c2bw/tokenflow:main` when it is the highest semantic version.
 
 > [!NOTE]
 > A newly published GHCR package is private by default until its visibility is set to public in the GitHub package settings.
