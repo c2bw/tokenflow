@@ -74,6 +74,7 @@ defmodule TokenFlow.Store do
 
   require Logger
 
+  alias TokenFlow.Backup
   alias TokenFlow.Call
   alias TokenFlow.CrashReport
   alias TokenFlow.Journal
@@ -204,6 +205,16 @@ defmodule TokenFlow.Store do
     do: GenServer.call(server, {:forget, keys}, :infinity)
 
   @doc """
+  Makes a backup of TempoDB and the journal in the data directory, see
+  `TokenFlow.Backup`, and returns its name.
+
+  Counts that wait for TempoDB are written first. Nothing else is answered
+  meanwhile, so that the two belong together.
+  """
+  @spec backup(GenServer.server()) :: {:ok, String.t()} | {:error, term()}
+  def backup(server \\ __MODULE__), do: GenServer.call(server, :backup, :infinity)
+
+  @doc """
   Returns the totals and bars of a range: `"5m"`, `"30m"`, `"1h"`, `"6h"`,
   `"24h"`, `"7d"`, `"30d"` or `"1y"`.
 
@@ -304,6 +315,15 @@ defmodule TokenFlow.Store do
     else
       false -> {:reply, :ok, state}
       error -> {:reply, error, state}
+    end
+  end
+
+  def handle_call(:backup, _from, state) do
+    with {:ok, state} <- settle(state) do
+      result = Backup.create(state.db, state.journal, Path.dirname(state.path), seconds(state))
+      {:reply, result, state}
+    else
+      {error, state} -> {:reply, error, state}
     end
   end
 

@@ -149,7 +149,9 @@ defmodule TokenFlow.Journal do
     end
   end
 
-  defp sync_directory(path) do
+  @doc "Makes sure that new names in a directory outlast a power cut."
+  @spec sync_directory(Path.t()) :: :ok | {:error, File.posix()}
+  def sync_directory(path) do
     with {:ok, directory} <- :file.open(path, [:read, :raw, :directory]) do
       try do
         :file.sync(directory)

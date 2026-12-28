@@ -4,7 +4,7 @@ tokenflow is a self-contained OTP application composed of three supervised compo
 
 1. **`TokenFlow.Store`** — owns the TempoDB database (`data/db`) and write-ahead journal (`data/journal.json`).
 2. **`TokenFlow.Collector`** — polls each harness reader every 5 seconds (`TOKEN_FLOW_INTERVAL`) in an isolated task and commits batches to the store.
-3. **`Bandit` + `TokenFlow.Router`** — serves the read-only JSON HTTP API.
+3. **`Bandit` + `TokenFlow.Router`** — serves the JSON HTTP API. Its only request that writes anything is `POST /v1/backup`.
 
 ## Privacy and security model
 
@@ -80,6 +80,7 @@ To add support for another harness:
 
 - Calls are grouped by `(harness, model, 10-second UTC window)` and stored at the call's finish window, so gaps after downtime fill in accurately.
 - Each commit first writes a synced `data/journal.json` containing the batch number, pending points, call ID hashes, and updated file positions, then writes the batch to TempoDB (`data/db`). On startup or after an uncertain write outcome, the latest batch number in TempoDB determines whether pending journal batches need to be replayed.
+- A backup (`TokenFlow.Backup`) is made inside the store, after settling what is pending. No commit can come between the copies of TempoDB and the journal, so the two belong together.
 - TempoDB measurements:
   - `usage` — 10-second points tagged with `harness` and `model`, retained for **30 days**, with an hourly rollup retained for **365 days**.
   - `seen` — 63-bit call ID hashes, retained for **32 days** (longer than the 30-day ingestion window).

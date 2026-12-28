@@ -15,7 +15,7 @@ defmodule TokenFlow.Router do
     * `:store` - the store, `TokenFlow.Store` by default.
     * `:collector` - the collector, `TokenFlow.Collector` by default.
     * `:timeout` - the milliseconds to wait for the two together, 5,000 by
-      default.
+      default. A backup may take longer.
   """
 
   @behaviour Plug
@@ -70,12 +70,18 @@ defmodule TokenFlow.Router do
 
   defp v1(conn, ["now"], opts), do: get(conn, fn -> now(opts) end)
   defp v1(conn, ["usage"], opts), do: get(conn, fn -> usage(range(conn), opts) end)
+  defp v1(conn, ["backup"], opts), do: post(conn, fn -> backup(opts) end)
   defp v1(_conn, _path, _opts), do: error(404, "not_found")
 
   defp get(%{method: "GET"}, reply), do: reply.()
 
   defp get(_conn, _reply),
     do: {405, [{"allow", "GET"}], %{error: "method_not_allowed"}}
+
+  defp post(%{method: "POST"}, reply), do: reply.()
+
+  defp post(_conn, _reply),
+    do: {405, [{"allow", "POST"}], %{error: "method_not_allowed"}}
 
   defp health(opts) do
     # Less than the 5 seconds that the health check of the container waits.
@@ -107,6 +113,16 @@ defmodule TokenFlow.Router do
       ok(usage |> Map.put(:bar_seconds, bar) |> Map.merge(status))
     else
       {:error, :unknown_range} -> error(400, "unknown_range")
+      {:error, _} -> error(503, "unavailable")
+    end
+  end
+
+  # Without a limit, as the time depends on the size. Of a failure only the kind is
+  # logged by the store.
+  defp backup(opts) do
+    case ask(fn -> Store.backup(opts.store) end) do
+      {:ok, name} -> {201, [], %{backup: name}}
+      {:error, :eexist} -> error(409, "backup_exists")
       {:error, _} -> error(503, "unavailable")
     end
   end

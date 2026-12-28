@@ -246,6 +246,38 @@ defmodule TokenFlow.RouterTest do
     end
   end
 
+  describe "/v1/backup" do
+    test "makes a backup, only with the token and only by POST" do
+      opts = opts(store: fake({:ok, "2026-12-28T123456Z"}), collector: :no_collector)
+      assert reply(opts, :post, "/v1/backup") == {201, %{"backup" => "2026-12-28T123456Z"}}
+
+      assert {401, _, _} = request(untouched(), :post, "/v1/backup", [])
+
+      for method <- [:get, :put, :delete] do
+        assert {405, %{"error" => "method_not_allowed"}, conn} =
+                 request(untouched(), method, "/v1/backup")
+
+        assert get_resp_header(conn, "allow") == ["POST"]
+      end
+    end
+
+    test "may take longer than other requests" do
+      opts = opts(store: fake({:after, 100, {:ok, "name"}}), timeout: 10)
+      assert {201, _} = reply(opts, :post, "/v1/backup")
+    end
+
+    test "says only the kind of a failure" do
+      for {reason, expected} <- [
+            {:eexist, {409, %{"error" => "backup_exists"}}},
+            {{:secret, "SECRET-MARKER"}, {503, %{"error" => "unavailable"}}}
+          ] do
+        assert reply(opts(store: fake({:error, reason})), :post, "/v1/backup") == expected
+      end
+
+      assert {503, _} = reply(opts(store: :no_store), :post, "/v1/backup")
+    end
+  end
+
   describe "trouble" do
     @unavailable {503, %{"error" => "unavailable"}}
 

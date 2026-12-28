@@ -22,10 +22,10 @@ If `docker compose ps` shows the container restarting repeatedly, inspect `docke
 
 | Log message | Meaning | Recovery |
 |---|---|---|
-| `:damaged_journal` | `data/journal.json` cannot be decoded or is from an incompatible version | Restore a backup of the whole `data` directory |
-| `:outdated_journal` | `data/journal.json` is missing or older than `data/db` | Restore a backup of the whole `data` directory |
-| `:missing_database` | `data/db` is missing or empty, but the journal records prior batches | Restore `data/db` if it was moved, otherwise restore a full backup |
-| `:outdated_database` | `data/db` is older than `data/journal.json` | Restore a backup of the whole `data` directory |
+| `:damaged_journal` | `data/journal.json` cannot be decoded or is from an incompatible version | [Restore a backup](#restore) |
+| `:outdated_journal` | `data/journal.json` is missing or older than `data/db` | [Restore a backup](#restore) |
+| `:missing_database` | `data/db` is missing or empty, but the journal records prior batches | Restore `data/db` if it was moved, otherwise [restore a backup](#restore) |
+| `:outdated_database` | `data/db` is older than `data/journal.json` | [Restore a backup](#restore) |
 | `token_flow cannot start: ...` | A configuration variable is missing or invalid (the message names the variable, never its value) | Fix the setting (see [README](../README.md#configuration)) |
 | `:eacces` | The `data` folder is not writable by the container UID | Fix directory ownership or `TOKEN_FLOW_UID` / `TOKEN_FLOW_GID` |
 | `:enospc` | The disk is full | Free disk space and restart |
@@ -41,24 +41,43 @@ If a reader reports `skipped_calls`, the harness has probably changed its file f
 
 ## Backup and restore
 
-Always stop the service before copying `data/` so `journal.json` and `db/` are captured consistently.
+A backup can be made while the service runs. Do not copy `data/db` and `data/journal.json` of a running service by hand, as they would not belong together.
 
 ### Backup
 
 ```bash
-docker compose stop
-cp -a data "data-backup-$(date +%F)"
-docker compose start
+printf 'Authorization: Bearer %s' "$(cat secrets/token)" |
+  curl -fsS -X POST -H @- http://127.0.0.1:4100/v1/backup
 ```
+
+The reply has the name of the backup, such as `{"backup":"2026-12-28T123456Z"}`. It is the folder `data/backups/2026-12-28T123456Z`, which is complete and never changed again. Copy it to another disk, as one on the same disk does not help when that disk fails:
+
+```bash
+cp -a data/backups/2026-12-28T123456Z /mnt/backups/
+```
+
+- tokenflow does not delete old backups. Delete those that you no longer need. Each is a full copy, about as large as `data/db`.
+- While a backup is made, new counts wait, and `/v1/now` and `/v1/usage` can reply `503` if it takes longer than 5 seconds.
+- A folder whose name ends in `.partial` is left from a crash during a backup and can be deleted.
+- If it fails, the log has the kind of the failure, such as `Backup failed: enospc`.
 
 ### Restore
 
+Stop the service, move the present data aside, and restore a backup in `data/backups` by its name (copy it back there first if needed):
+
 ```bash
 docker compose stop
-mv data data-broken
-cp -a data-backup-2026-12-28 data
+mkdir data-broken
+mv data/db data/journal.json data-broken/
+docker compose run --rm token_flow eval 'TokenFlow.Backup.restore!("2026-12-28T123456Z")'
 docker compose up -d
 ```
+
+If `db` or `journal.json` is missing already, move only the other one. The restore checks every file, refuses to replace data that is there, and leaves the backup as it is. If it was interrupted, move what it left in `data/db` aside and repeat it.
+
+When running from source, use `mix run --no-start -e 'TokenFlow.Backup.restore!("...")'` with the same settings as for the service.
+
+A copy of the whole `data` directory that was made while the service was stopped is a backup too, and is restored by putting it back in place of `data`.
 
 After a restore, calls made since the backup are re-read from the harness files on disk and counted once. This catches up at most 30 days back, limited to whatever files the harnesses still keep. Usage older than 30 days that occurred after the backup cannot be recovered.
 

@@ -164,6 +164,20 @@ Windows are aligned to UTC. The newest bar may still be filling.
 | `store` | object | Status of the storage backend |
 | `importing` | boolean | `true` until the first collection round after startup completes |
 
+### `POST /v1/backup`
+
+Makes a backup in the folder `backups/` of the data directory, and replies once it is complete, however long that takes. See [Backup and restore](operations.md#backup-and-restore).
+
+**Response (`201 Created`)**
+
+```json
+{
+  "backup": "2026-12-28T123456Z"
+}
+```
+
+`backup` is the name of the new folder, the time in UTC.
+
 ## Status fields
 
 ### `readers`
@@ -196,6 +210,7 @@ Error responses have the shape `{"error": "<code>"}`:
 | `400` | `unknown_range` | Missing or unsupported `range` query parameter |
 | `401` | `unauthorized` | Missing or invalid bearer token |
 | `404` | `not_found` | Unknown route |
-| `405` | `method_not_allowed` | HTTP method other than `GET` (`allow: GET` header is included) |
+| `405` | `method_not_allowed` | HTTP method other than `GET`, or other than `POST` for `/v1/backup` (the `allow` header has the right one) |
+| `409` | `backup_exists` | There is a backup of this second already |
 | `500` | `internal` | Unexpected internal error (no request or file details are returned or logged) |
-| `503` | `unavailable` | Store or collector failed, stopped, or timed out (5-second request budget) |
+| `503` | `unavailable` | Store or collector failed, stopped, or timed out (5-second request budget, except for backups), or a backup failed |

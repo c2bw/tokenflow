@@ -199,6 +199,7 @@ All replies are JSON. Every `/v1` route requires `Authorization: Bearer <token>`
 - `GET /health` — `{"status":"ok"}`, or `503` when new counts cannot be stored; no auth required
 - `GET /v1/now` — current per-harness token rates (last 30 seconds), reader/store health, and `importing` flag
 - `GET /v1/usage?range=<range>` — totals per harness and per model, and time-series bars, for `5m`, `30m`, `1h`, `6h`, `24h`, `7d`, `30d`, or `1y`
+- `POST /v1/backup` — makes a backup in `data/backups` while the service runs (see [Operations](docs/operations.md#backup-and-restore))
 
 See [docs/api.md](docs/api.md) for full schemas, examples, status codes, and error responses.
 
