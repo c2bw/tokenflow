@@ -1,0 +1,54 @@
+# See README.md for the quick start.
+services:
+  token_flow:
+    image: ghcr.io/c2bw/token_flow:main
+    # Used when the image cannot be pulled.
+    build: .
+    restart: unless-stopped
+    # Your UID and GID: only you can read the harness files.
+    user: "${TOKEN_FLOW_UID:?Set TOKEN_FLOW_UID in .env}:${TOKEN_FLOW_GID:?Set TOKEN_FLOW_GID in .env}"
+    ports:
+      - "${TOKEN_FLOW_ADDRESS:-127.0.0.1}:4100:4100"
+    environment:
+      TOKEN_FLOW_TOKEN_FILE: /run/secrets/token
+    secrets:
+      - token
+    volumes:
+      - type: bind
+        source: ./data
+        target: /data
+        bind:
+          create_host_path: false
+      # The session folders only, never their parents, which hold login
+      # credentials. Remove the lines of a harness that is not installed (the
+      # whole entry, from "- type" on): Compose does not start while a source is
+      # missing, and never creates one in your home.
+      - type: bind
+        source: ${TOKEN_FLOW_CLAUDE_HOST_DIR:-${HOME}/.claude/projects}
+        target: /harness/claude
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${TOKEN_FLOW_CODEX_HOST_DIR:-${HOME}/.codex/sessions}
+        target: /harness/codex
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${TOKEN_FLOW_AGY_HOST_DIR:-${HOME}/.gemini/antigravity-cli/conversations}
+        target: /harness/agy
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+secrets:
+  token:
+    file: ./secrets/token

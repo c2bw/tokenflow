@@ -1,0 +1,166 @@
+# HTTP API
+
+All responses are JSON (`content-type: application/json`) with `cache-control: no-store`.
+
+## Authentication
+
+Every endpoint under `/v1` requires a bearer token:
+
+```http
+Authorization: Bearer <token>
+```
+
+- The scheme (`Bearer`) is matched case-insensitively.
+- Tokens are compared in constant time via their SHA-256 hash and are never logged.
+- Missing or invalid tokens return `401 Unauthorized` with `www-authenticate: Bearer` before any other path or method check.
+
+`GET /health` does not require authentication.
+
+## Endpoints
+
+### `GET /health`
+
+Returns service liveness without querying the store or collector, so it responds immediately even during a long initial import.
+
+**Response (`200 OK`)**
+
+```json
+{
+  "status": "ok"
+}
+```
+
+### `GET /v1/now`
+
+Returns current token rates (tokens per second over the last 60 seconds) per harness, along with reader, store, and import status.
+
+- `rates.<harness>.input` includes both plain input and cache writes (`input + cache_write`).
+- `rates.<harness>.output` includes output and reasoning tokens.
+- Harnesses only record counts when a call finishes, so a 60-second window smooths out bursts between calls.
+
+**Response (`200 OK`)**
+
+```json
+{
+  "at": 1766936400,
+  "rates": {
+    "claude": { "input": 142.5, "output": 18.2 },
+    "codex": { "input": 0.0, "output": 0.0 },
+    "agy": { "input": 0.0, "output": 0.0 }
+  },
+  "readers": {
+    "claude": { "state": "ok" },
+    "codex": { "state": "ok" },
+    "agy": { "state": "not_found" }
+  },
+  "store": { "state": "ok" },
+  "importing": false
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `at` | integer | Current server time in Unix seconds |
+| `rates` | object | Per-harness rates (`claude`, `codex`, `agy`) with `input` and `output` in tokens/second |
+| `readers` | object | Status of each harness reader (see [Status fields](#status-fields)) |
+| `store` | object | Status of the storage backend (see [Status fields](#status-fields)) |
+| `importing` | boolean | `true` until the first collection round after startup completes |
+
+### `GET /v1/usage?range=<range>`
+
+Returns aggregated token counts and time-bucketed bars for the requested range.
+
+#### Supported ranges
+
+Windows are aligned to UTC. The newest bar may still be filling.
+
+| `range` | `bar_seconds` | Bars | Resolution source |
+|---|---:|---:|---|
+| `5m` | `10` (10 s) | 30 | 10-second detail (kept 30 days) |
+| `30m` | `60` (1 min) | 30 | 10-second detail |
+| `1h` | `120` (2 min) | 30 | 10-second detail |
+| `6h` | `600` (10 min) | 36 | 10-second detail |
+| `24h` | `3600` (1 h) | 24 | 10-second detail / hourly rollup |
+| `7d` | `21600` (6 h) | 28 | Hourly rollup (kept 365 days) |
+| `30d` | `86400` (1 day) | 30 | Hourly rollup |
+| `1y` | `604800` (1 week) | 52 | Hourly rollup |
+
+**Response (`200 OK`)**
+
+```json
+{
+  "range": "1h",
+  "from": 1766932800,
+  "to": 1766936400,
+  "bar_seconds": 120,
+  "totals": {
+    "claude": { "input": 1200, "cache_write": 45000, "cache_read": 320000, "output": 8400 },
+    "codex": { "input": 0, "cache_write": 0, "cache_read": 0, "output": 0 },
+    "agy": { "input": 0, "cache_write": 0, "cache_read": 0, "output": 0 }
+  },
+  "bars": [
+    {
+      "start": 1766932800,
+      "harnesses": {
+        "claude": { "input": 60, "cache_write": 120, "cache_read": 7, "output": 30 },
+        "codex": { "input": 0, "cache_write": 0, "cache_read": 0, "output": 0 },
+        "agy": { "input": 0, "cache_write": 0, "cache_read": 0, "output": 0 }
+      }
+    }
+  ],
+  "readers": {
+    "claude": { "state": "ok" },
+    "codex": { "state": "ok" },
+    "agy": { "state": "not_found" }
+  },
+  "store": { "state": "ok" },
+  "importing": false
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `range` | string | Requested range name |
+| `from` | integer | Start of the first bar in Unix seconds (inclusive) |
+| `to` | integer | End of the last bar in Unix seconds (exclusive) |
+| `bar_seconds` | integer | Width of each bar in seconds |
+| `totals` | object | Sum of `input`, `cache_write`, `cache_read`, `output` per harness across `[from, to)` |
+| `bars` | array | Ordered list of `{start, harnesses}` buckets covering `[from, to)` |
+| `readers` | object | Status of each harness reader |
+| `store` | object | Status of the storage backend |
+| `importing` | boolean | `true` until the first collection round after startup completes |
+
+## Status fields
+
+### `readers`
+
+Each harness (`claude`, `codex`, `agy`) reports one of:
+
+- `{"state": "ok"}` — the folder exists and was read cleanly in the last round.
+- `{"state": "not_found"}` — the configured folder does not exist.
+- `{"state": "failing", "reason": "<reason>"}` — one or more files could not be read in the last round. Common reasons include:
+  - `unexpected_format` — the harness wrote data in a structure this version of `token_flow` does not recognize.
+  - `eacces` — permission denied reading the folder or a file.
+  - `crashed` — an unexpected fault in the reader process.
+
+### `store`
+
+- `{"state": "ok"}` — the last collection round committed cleanly.
+- `{"state": "failing", "reason": "<reason>"}` — new counts could not be committed in the last round (for example, `enospc` for a full disk or `crashed` if the store did not answer or the round died). Pending counts are retained or re-read on later rounds so nothing is lost, though reported numbers may lag until storage recovers.
+
+### `importing`
+
+`true` until the first collection round after startup finishes. While `importing` is `true`, older calls from the initial 30-day scan may still be loading.
+
+## Errors
+
+Error responses have the shape `{"error": "<code>"}`:
+
+| HTTP status | Error code | Meaning |
+|---:|---|---|
+| `400` | `unknown_range` | Missing or unsupported `range` query parameter |
+| `401` | `unauthorized` | Missing or invalid bearer token |
+| `404` | `not_found` | Unknown route |
+| `405` | `method_not_allowed` | HTTP method other than `GET` (`allow: GET` header is included) |
+| `500` | `internal` | Unexpected internal error (no request or file details are returned or logged) |
+| `503` | `unavailable` | Store or collector failed, stopped, or timed out (5-second request budget) |

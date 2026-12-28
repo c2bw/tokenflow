@@ -1,0 +1,13 @@
+/_build/
+/cover/
+/deps/
+/doc/
+/.fetch
+erl_crash.dump
+*.ez
+/tmp/
+/data/
+/.elixir_ls/
+/.superpowers/
+/secrets/
+.env

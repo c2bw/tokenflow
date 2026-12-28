@@ -1,0 +1,7 @@
+# Only what the Dockerfile copies is sent. Nothing else can end up in the image:
+# neither secrets/ and .env nor local dependencies and builds.
+*
+!mix.exs
+!mix.lock
+!config
+!lib
