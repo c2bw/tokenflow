@@ -6,7 +6,7 @@ It reads **only** token counts, model names, harness names, timestamps, and call
 
 ## Features
 
-- **Per-harness usage & live rates** via `GET /v1/now` and `GET /v1/usage?range=...`
+- **Live rates and usage per harness and model** via `GET /v1/now` and `GET /v1/usage?range=...`
 - **Four separate token counts**: `input`, `cache_write`, `cache_read`, and `output`
 - **30 days of 10-second detail** and **1 year of hourly rollups** (auto-imports the last 30 days on first start)
 - **Crash-safe, deduplicated ingestion** across forked sessions, restarts, and downtime
@@ -187,7 +187,7 @@ All replies are JSON. Every `/v1` route requires `Authorization: Bearer <token>`
 
 - `GET /health` — `{"status":"ok"}`, or `503` when new counts cannot be stored; no auth required
 - `GET /v1/now` — current per-harness token rates (last minute), reader/store health, and `importing` flag
-- `GET /v1/usage?range=<range>` — per-harness totals and time-series bars for `5m`, `30m`, `1h`, `6h`, `24h`, `7d`, `30d`, or `1y`
+- `GET /v1/usage?range=<range>` — totals per harness and per model, and time-series bars, for `5m`, `30m`, `1h`, `6h`, `24h`, `7d`, `30d`, or `1y`
 
 See [docs/api.md](docs/api.md) for full schemas, examples, status codes, and error responses.
 

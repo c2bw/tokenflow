@@ -77,7 +77,7 @@ Returns current token rates (tokens per second over the last minute) per harness
 
 ### `GET /v1/usage?range=<range>`
 
-Returns aggregated token counts and time-bucketed bars for the requested range.
+Returns aggregated token counts, also per model, and time-bucketed bars for the requested range.
 
 #### Supported ranges
 
@@ -107,6 +107,14 @@ Windows are aligned to UTC. The newest bar may still be filling.
     "codex": { "input": 0, "cache_write": 0, "cache_read": 0, "output": 0 },
     "agy": { "input": 0, "cache_write": 0, "cache_read": 0, "output": 0 }
   },
+  "models": {
+    "claude": [
+      { "model": "claude-opus-5-6", "input": 1100, "cache_write": 41000, "cache_read": 300000, "output": 8000 },
+      { "model": "claude-haiku-5-5", "input": 100, "cache_write": 4000, "cache_read": 20000, "output": 400 }
+    ],
+    "codex": [],
+    "agy": []
+  },
   "bars": [
     {
       "start": 1766932800,
@@ -134,6 +142,7 @@ Windows are aligned to UTC. The newest bar may still be filling.
 | `to` | integer | End of the last bar in Unix seconds (exclusive) |
 | `bar_seconds` | integer | Width of each bar in seconds |
 | `totals` | object | Sum of `input`, `cache_write`, `cache_read`, `output` per harness across `[from, to)` |
+| `models` | object | Per harness, the models used in `[from, to)` with the same four counts, ordered by `input + cache_write + output`, largest first. They add up to `totals`. A call whose model is not known counts as `unknown` |
 | `bars` | array | Ordered list of `{start, harnesses}` buckets covering `[from, to)` |
 | `readers` | object | Status of each harness reader |
 | `store` | object | Status of the storage backend |

@@ -120,12 +120,22 @@ defmodule TokenFlow.Store do
           output: non_neg_integer()
         }
 
+  @type model_counts :: %{
+          model: String.t(),
+          input: non_neg_integer(),
+          cache_write: non_neg_integer(),
+          cache_read: non_neg_integer(),
+          output: non_neg_integer()
+        }
+
   @typedoc ~S(Has all of `"claude"`, `"codex"` and `"agy"`.)
   @type by_harness(value) :: %{String.t() => value}
 
   @typedoc """
   Times are in Unix seconds and `bar` is the length of a bar in seconds. `to` is
-  the end of the newest bar, which is still filling.
+  the end of the newest bar, which is still filling. `models` has the models of
+  each harness that were used in the range, the one with the most new input and
+  output first.
   """
   @type usage :: %{
           range: String.t(),
@@ -133,6 +143,7 @@ defmodule TokenFlow.Store do
           to: integer(),
           bar: pos_integer(),
           totals: by_harness(counts()),
+          models: by_harness([model_counts()]),
           bars: [%{start: integer(), harnesses: by_harness(counts())}]
         }
 
@@ -186,7 +197,7 @@ defmodule TokenFlow.Store do
   `"24h"`, `"7d"`, `"30d"` or `"1y"`.
 
   Bars start at multiples of their length in UTC. All are there, also empty
-  ones, and the totals are their sums.
+  ones, and the totals are their sums, and also those of the models.
 
   Exits if the store takes longer than `timeout`.
   """
@@ -566,8 +577,11 @@ defmodule TokenFlow.Store do
 
     # Whole bars, so that those of an hour and more can come from the hourly
     # totals, which outlive the points.
-    with {:ok, rows} <- sums(state, from, to, interval: {:seconds, bar}) do
-      found = Map.new(rows, &{{DateTime.to_unix(&1.timestamp), &1.tags["harness"]}, counts(&1)})
+    by = [group_by: [:harness, :model], interval: {:seconds, bar}]
+
+    with {:ok, rows} <- sums(state, from, to, by) do
+      found = add_up(rows, &{DateTime.to_unix(&1.timestamp), &1.tags["harness"]})
+      by_model = add_up(rows, &{&1.tags["harness"], &1.tags["model"]})
 
       bars =
         for start <- from..newest//bar do
@@ -579,14 +593,38 @@ defmodule TokenFlow.Store do
           {harness, Enum.reduce(bars, @zero, &add(&1.harnesses[harness], &2))}
         end)
 
-      {:ok, %{range: range, from: from, to: to, bar: bar, totals: totals, bars: bars}}
+      {:ok,
+       %{
+         range: range,
+         from: from,
+         to: to,
+         bar: bar,
+         totals: totals,
+         models: Map.new(@harnesses, &{&1, models(by_model, &1)}),
+         bars: bars
+       }}
     end
+  end
+
+  defp add_up(rows, key) do
+    Enum.reduce(rows, %{}, fn row, sums ->
+      counts = counts(row)
+      Map.update(sums, key.(row), counts, &add(&1, counts))
+    end)
+  end
+
+  defp models(by_model, harness) do
+    models =
+      for {{^harness, model}, counts} when counts != @zero <- by_model,
+          do: Map.put(counts, :model, model)
+
+    Enum.sort_by(models, &{-(&1.input + &1.cache_write + &1.output), &1.model})
   end
 
   defp read_rates(state) do
     to = window(seconds(state))
 
-    with {:ok, rows} <- sums(state, to - 60, to, []) do
+    with {:ok, rows} <- sums(state, to - 60, to, group_by: [:harness]) do
       found = Map.new(rows, &{&1.tags["harness"], counts(&1)})
 
       {:ok,
@@ -600,7 +638,7 @@ defmodule TokenFlow.Store do
 
   defp sums(state, from, to, opts) do
     range = {from * @microseconds, to * @microseconds}
-    opts = [range: range, aggregate: :sum, group_by: [:harness], select: @fields] ++ opts
+    opts = [range: range, aggregate: :sum, select: @fields] ++ opts
     TempoDB.query(state.db, "usage", opts)
   end
 

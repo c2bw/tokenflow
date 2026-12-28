@@ -206,11 +206,14 @@ defmodule TokenFlow.RouterTest do
       assert %{"range" => "1h", "bar_seconds" => 120, "from" => from, "to" => to} = body
       assert %{"totals" => totals, "bars" => bars, "readers" => @readers} = body
       assert %{"store" => %{"state" => "ok"}, "importing" => false} = body
-      assert map_size(body) == 9
+      assert map_size(body) == 10
       assert to - from == 3_600
 
       counts = %{"input" => 60, "cache_write" => 120, "cache_read" => 7, "output" => 30}
       assert totals == %{"claude" => counts, "codex" => @zero, "agy" => @zero}
+
+      assert body["models"] ==
+               %{"claude" => [Map.put(counts, "model", "model-a")], "codex" => [], "agy" => []}
 
       assert Enum.map(bars, & &1["start"]) == Enum.to_list(from..(to - 120)//120)
       assert Enum.all?(bars, &(Map.keys(&1) == ["harnesses", "start"]))

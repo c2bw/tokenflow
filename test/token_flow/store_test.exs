@@ -800,6 +800,15 @@ defmodule TokenFlow.StoreTest do
           usage = usage(store, range)
 
           assert %{range: ^range, from: ^from, bar: ^length} = usage
+
+          assert usage.models == %{
+                   "claude" => [
+                     %{model: "model-a", input: 110, cache_write: 1, cache_read: 2, output: 3}
+                   ],
+                   "codex" => [],
+                   "agy" => [Map.put(%{@none | input: 1000}, :model, "model-a")]
+                 }
+
           assert usage.to == newest + length
           assert Enum.map(usage.bars, & &1.start) == Enum.to_list(from..newest//length)
           assert length(usage.bars) == count
@@ -824,11 +833,54 @@ defmodule TokenFlow.StoreTest do
       end
     end
 
+    test "has the models of each harness, the most used first", context do
+      store = start!(context)
+
+      calls = [
+        # Cache reads do not count for the order.
+        call(@now, model: "model-a", input: 1, cache_read: 9_999),
+        call(@now - 700, model: "model-b", input: 1, cache_write: 5, output: 4),
+        call(@now, model: "model-b", input: 1),
+        call(@now, model: "model-d", input: 5),
+        call(@now, model: "model-c", input: 5),
+        call(@now, model: nil, input: 2),
+        # Without any tokens it is left out.
+        call(@now, model: "model-e", input: 0),
+        call(@now, model: "model-a", harness: :codex, output: 7)
+      ]
+
+      :ok = Store.commit(calls, %{}, store)
+
+      for {range, _, _} <- @ranges, range not in ["5m"] do
+        %{models: models, totals: totals} = usage(store, range)
+
+        assert Enum.map(models["claude"], & &1.model) ==
+                 ["model-b", "model-c", "model-d", "unknown", "model-a"]
+
+        assert hd(models["claude"]) ==
+                 %{model: "model-b", input: 2, cache_write: 5, cache_read: 0, output: 4}
+
+        assert models["codex"] ==
+                 [%{model: "model-a", input: 1, cache_write: 0, cache_read: 0, output: 7}]
+
+        assert models["agy"] == []
+
+        for {harness, total} <- totals, {field, sum} <- total do
+          assert sum == models[harness] |> Enum.map(& &1[field]) |> Enum.sum()
+        end
+      end
+
+      # Only those of the range.
+      assert Enum.find(usage(store, "5m").models["claude"], &(&1.model == "model-b")) ==
+               Map.put(%{@none | input: 1}, :model, "model-b")
+    end
+
     test "is all zero without any calls", context do
       store = start!(context)
 
       for {range, count, _} <- @ranges do
         usage = usage(store, range)
+        assert usage.models == %{"claude" => [], "codex" => [], "agy" => []}
         assert usage.totals == %{"claude" => @none, "codex" => @none, "agy" => @none}
         assert length(usage.bars) == count
       end
@@ -863,6 +915,7 @@ defmodule TokenFlow.StoreTest do
 
       expected = %{input: 111, cache_write: 20, cache_read: 30, output: 40}
       assert usage(store, "1y").totals["claude"] == expected
+      assert usage(store, "1y").models["claude"] == [Map.put(expected, :model, "model-a")]
       assert usage(store, "30d").totals["claude"] == %{@none | input: 100}
 
       # A year later the hourly totals are gone too.
