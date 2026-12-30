@@ -183,20 +183,20 @@ defmodule TokenFlow.Readers.ClaudeTest do
     assert call.at == at(11)
   end
 
-  test "does not count old calls again after the file is cut", %{path: path} do
+  test "gives old calls the same ids again after the file is cut", %{path: path} do
     File.write!(path, [line("msg_1", 10), line("msg_2", 20), line("msg_3", 30)])
     assert {[_, _, _], position} = read_all(path, nil)
 
-    # msg_3's repeat is later than every counted call, but is still a repeat.
+    # The store knows msg_3 by its id. Its second line is still a repeat.
     File.write!(path, [line("msg_3", 30), line("msg_3", 31)])
 
-    assert {:ok, [], position} = Claude.read(path, position)
+    assert {:ok, [%Call{id: "msg_3"}], position} = Claude.read(path, position)
     File.write!(path, line("msg_4", 40), [:append])
     assert {:ok, [%Call{} = call], _} = Claude.read(path, position)
     assert call.at == at(40)
   end
 
-  test "does not count old calls again after the file is replaced", %{
+  test "gives new calls at the time of the last one after the file is replaced", %{
     tmp_dir: tmp_dir,
     path: path
   } do
@@ -204,11 +204,11 @@ defmodule TokenFlow.Readers.ClaudeTest do
     assert {:ok, [_], position} = Claude.read(path, nil)
 
     other = Path.join(tmp_dir, "other")
-    File.write!(other, [line("msg_1", 10), line("msg_2", 20)])
+    File.write!(other, [line("msg_1", 10), line("msg_2", 10)])
     File.rename!(other, path)
 
-    assert {:ok, [%Call{} = call], _} = Claude.read(path, position)
-    assert call.at == at(20)
+    assert {:ok, calls, _} = Claude.read(path, position)
+    assert Enum.map(calls, &{&1.id, &1.at}) == [{"msg_1", at(10)}, {"msg_2", at(10)}]
   end
 
   test "returns file errors as bare atoms", %{path: path} do

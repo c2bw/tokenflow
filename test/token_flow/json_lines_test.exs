@@ -115,6 +115,20 @@ defmodule TokenFlow.JsonLinesTest do
              JsonLines.new_calls([], %{"last_at" => 9, "skip_until" => nil})
   end
 
+  test "new_calls leaves calls with an id to the store, whatever their time" do
+    calls = for {at, id} <- [{4, "a"}, {5, "b"}, {5, nil}, {5, ""}, {6, nil}], do: call(at, id)
+
+    assert {new, %{"last_at" => 6}} =
+             JsonLines.new_calls(calls, %{"last_at" => 5, "skip_until" => 5})
+
+    assert Enum.map(new, &{&1.at, &1.id}) == [{4, "a"}, {5, "b"}, {6, nil}]
+
+    assert {[%Call{id: "a"}], %{"last_at" => 5}} =
+             JsonLines.new_calls([call(4, "a")], %{"last_at" => 5, "skip_until" => 5})
+  end
+
+  defp call(at, id), do: %Call{harness: :claude, model: "m", at: at, id: id}
+
   test "the skip_until cutoff holds over several reads of a replaced file", %{
     tmp_dir: tmp_dir,
     path: path

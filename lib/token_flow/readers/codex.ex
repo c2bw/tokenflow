@@ -20,7 +20,7 @@ defmodule TokenFlow.Readers.Codex do
   The position carries what a later read needs for this: the last response id,
   whether a record was seen, the running totals and the model. When the file
   is started again they are built up anew from its lines, including those of
-  calls that are skipped because they were counted before.
+  calls that are skipped because they may have been counted before.
   """
 
   @behaviour TokenFlow.Reader

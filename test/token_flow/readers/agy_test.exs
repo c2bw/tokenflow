@@ -287,14 +287,16 @@ defmodule TokenFlow.Readers.AgyTest do
 
     # Rewound, with nothing new yet.
     execute(path, "DELETE FROM gen_metadata WHERE idx > 1; DELETE FROM steps WHERE idx > 2")
-    assert {:ok, [], rewound} = read(path, position)
+    assert {:ok, [%Call{id: "r0"}, %Call{id: "r1"}], rewound} = read(path, position)
 
     # The last index is taken again, by another call.
     write(path, [call(2, "s2", 10), call(3, "s3", 11)])
 
-    for position <- [position, rewound] do
+    # The store drops the calls that it has by their ids.
+    for {position, ids} <- [{position, ~w(r0 r1 s2 s3)}, {rewound, ~w(s2 s3)}] do
       assert {:ok, calls, position} = read(path, position)
-      assert Enum.map(calls, & &1.at) == [at(10), at(11)]
+      assert Enum.map(calls, & &1.id) == ids
+      assert calls |> Enum.take(-2) |> Enum.map(& &1.at) == [at(10), at(11)]
       assert {:ok, [], _} = read(path, position)
     end
   end
@@ -314,7 +316,7 @@ defmodule TokenFlow.Readers.AgyTest do
       execute(path, "DELETE FROM gen_metadata WHERE idx > 2; DELETE FROM steps WHERE idx > 0")
       write(path, call(3, "s#{second}", second))
 
-      assert {:ok, [call], position} = read(path, position)
+      assert {:ok, [%Call{id: "r0"}, call], position} = read(path, position)
       assert call.at == at(second)
       assert position |> Jason.encode!() |> Jason.decode!() == position
       position
@@ -329,7 +331,7 @@ defmodule TokenFlow.Readers.AgyTest do
     # Later than the file's time, which the row was counted at.
     write(path, [call(1, "r1", 90_000_000, 11), call(2, "r2", 90_000_001, 12)])
 
-    assert {:ok, [%Call{input: 12}], _} = read(path, position)
+    assert {:ok, [%Call{id: "r0"}, %Call{id: "r2", input: 12}], _} = read(path, position)
   end
 
   test "notices that a last row without an id was replaced", %{path: path} do
@@ -340,7 +342,7 @@ defmodule TokenFlow.Readers.AgyTest do
     write(path, [gen(1, usage(nil, 12)), call(2, "r2", 90_000_000, 13)])
 
     assert {:ok, calls, _} = read(path, position)
-    assert Enum.map(calls, & &1.input) == [12, 13]
+    assert Enum.map(calls, &{&1.id, &1.input}) == [{"r0", 10}, {nil, 12}, {"r2", 13}]
   end
 
   test "steps over a row without usage", %{path: path} do
@@ -354,8 +356,8 @@ defmodule TokenFlow.Readers.AgyTest do
     # The usage of the last row arrives later.
     execute(path, "DELETE FROM gen_metadata WHERE idx = 4")
     write(path, call(4, "r4", 3))
-    assert {:ok, [call], position} = read(path, position)
-    assert call.at == at(3)
+    assert {:ok, calls, position} = read(path, position)
+    assert Enum.map(calls, &{&1.id, &1.at}) == [{"r1", at(1)}, {"r3", at(2)}, {"r4", at(3)}]
 
     # Without any usage the format may have changed.
     write(path, [no_usage.(5), no_usage.(6)])
@@ -373,11 +375,11 @@ defmodule TokenFlow.Readers.AgyTest do
     assert {:ok, [], position} = read(path, position)
 
     write(path, [call(0, "r0", 5), call(1, "r1", 6)])
-    assert {:ok, [call], _} = read(path, position)
+    assert {:ok, [%Call{id: "r0"}, call], _} = read(path, position)
     assert call.at == at(6)
   end
 
-  test "does not count old calls again when another file took the path", %{
+  test "gives old calls the same ids again when another file took the path", %{
     path: path,
     tmp_dir: tmp_dir
   } do
@@ -388,8 +390,8 @@ defmodule TokenFlow.Readers.AgyTest do
     write(other, [call(0, "r0", 1), call(1, "r1", 2)])
     File.rename!(other, path)
 
-    assert {:ok, [call], _} = read(path, position)
-    assert call.at == at(2)
+    assert {:ok, calls, _} = read(path, position)
+    assert Enum.map(calls, &{&1.id, &1.at}) == [{"r0", at(1)}, {"r1", at(2)}]
   end
 
   test "reads what is in the file while AGY has it open", %{path: path, tmp_dir: tmp_dir} do

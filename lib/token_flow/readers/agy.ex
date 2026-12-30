@@ -37,8 +37,9 @@ defmodule TokenFlow.Readers.Agy do
 
   The position holds the index and a fingerprint of the last row that was read.
   If that row is gone or is another one, the conversation was rewound, and is
-  read from the start again. The calls counted before are then skipped by time,
-  see `TokenFlow.JsonLines.new_calls/2`.
+  read from the start again. The store then drops the calls counted before by
+  their ids, and those without an id are skipped by time, see
+  `TokenFlow.JsonLines.new_calls/2`.
 
   This does not work for a call that took its time from elsewhere, as it may
   get another time when it is read again. The position therefore keeps a

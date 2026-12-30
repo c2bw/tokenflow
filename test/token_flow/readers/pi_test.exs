@@ -151,12 +151,12 @@ defmodule TokenFlow.Readers.PiTest do
              Pi.read(path, nil)
   end
 
-  test "does not count old calls again after the file is rewritten", %{path: path} do
+  test "gives old calls the same ids again after the file is rewritten", %{path: path} do
     File.write!(path, [reply("a", 10), reply("b", 20)])
-    assert {:ok, [_, _], position} = Pi.read(path, nil)
+    assert {:ok, [_, old], position} = Pi.read(path, nil)
 
     File.write!(path, reply("b", 20))
-    assert {:ok, [], position} = Pi.read(path, position)
+    assert {:ok, [^old], position} = Pi.read(path, position)
     File.write!(path, reply("c", 30), [:append])
     assert {:ok, [%Call{} = call], _} = Pi.read(path, position)
     assert call.at == at(30)

@@ -4,7 +4,7 @@ defmodule TokenFlow.JsonLines do
   keeps track of how far it has been read.
 
   It also starts again on a file that was cut or replaced (`resume/2`), and
-  then skips the calls that were counted before (`new_calls/2`).
+  then skips the calls without an id that were counted before (`new_calls/2`).
 
   Lines that are not JSON objects are skipped without a word, so that no file
   content reaches a log or an error.
@@ -51,8 +51,9 @@ defmodule TokenFlow.JsonLines do
   A position has at least `"offset"`, `"inode"`, `"last_at"` (the time of the
   newest call counted) and `"skip_until"`. A file that is now shorter than the
   offset, or is another file than before, is read from the start again. The
-  calls counted before are then skipped by time, see `new_calls/2`, and
-  whatever else the reader had put into the position is dropped.
+  store then drops the calls counted before by their ids, and those without an
+  id are skipped by time, see `new_calls/2`. Whatever else the reader had put
+  into the position is dropped.
   """
   @spec resume(Path.t(), map() | nil) :: {:ok, map()} | {:error, atom()}
   def resume(path, position) do
@@ -70,12 +71,16 @@ defmodule TokenFlow.JsonLines do
   end
 
   @doc """
-  Drops the calls that were counted before the file was started again, and
-  notes the newest time of the others in the position.
+  Drops the calls without an id that may have been counted before the file was
+  started again, and notes the newest time of the others in the position.
+
+  Such calls are dropped up to the time of the newest call counted, as nothing
+  else tells them apart. Calls with an id are all kept, since an unseen one can
+  have the same time or an earlier one. The store drops those that it has.
   """
   @spec new_calls([Call.t()], map()) :: {[Call.t()], map()}
   def new_calls(calls, %{"last_at" => last_at, "skip_until" => skip_until} = position) do
-    calls = Enum.filter(calls, &(is_nil(skip_until) or &1.at > skip_until))
+    calls = Enum.filter(calls, &(is_nil(skip_until) or id?(&1) or &1.at > skip_until))
 
     last_at =
       Enum.reduce(calls, last_at, fn call, newest ->
@@ -84,6 +89,9 @@ defmodule TokenFlow.JsonLines do
 
     {calls, %{position | "last_at" => last_at}}
   end
+
+  # The store takes an empty id for none.
+  defp id?(%Call{id: id}), do: is_binary(id) and id != ""
 
   # Like `File.stat/1`, but without asking a process, which there is only one of.
   defp stat(path) do

@@ -830,6 +830,34 @@ defmodule TokenFlow.CollectorTest do
       assert serve(context, readers, &totals/1) == {36, 140}
     end
 
+    test "a replaced file counts new calls at the time of the last one, and no call twice",
+         context do
+      root = Path.join(context.tmp_dir, "projects")
+      readers = [{:claude, Claude, root}, marker(context)]
+      at = DateTime.to_iso8601(DateTime.utc_now())
+
+      line = fn id, input ->
+        usage = %{"input_tokens" => input, "output_tokens" => 0}
+        message = %{"id" => id, "model" => "m", "usage" => usage}
+        Jason.encode!(%{"type" => "assistant", "timestamp" => at, "message" => message}) <> "\n"
+      end
+
+      input = fn store -> elem(Store.usage("24h", store), 1).totals["claude"].input end
+      path = session(context, "projects", line.("msg_1", 1))
+
+      serve(context, readers, fn store ->
+        assert input.(store) == 1
+
+        other = Path.join(context.tmp_dir, "other")
+        File.write!(other, [line.("msg_1", 1), line.("msg_2", 10)])
+        File.rename!(other, path)
+
+        eventually(fn -> input.(store) == 11 end)
+        rounds(2)
+        assert input.(store) == 11
+      end)
+    end
+
     test "the first import takes the calls of a year, and later ones those of 30 days", context do
       root = Path.join(context.tmp_dir, "projects")
       readers = [{:claude, Claude, root}, marker(context)]
